@@ -83,3 +83,10 @@ bool skipCaloL2L3Residual = false;
 // the muon tag; event counts and gen-level histograms are unaffected. The scan
 // aborts if the forest has no calo tree. Adds _caloJetMatched to the output name.
 bool requireCaloJetMatch = false;
+// Jet |eta| acceptance of the reco jets (2026-12-08, user: pp cross section out to |eta| < 2.0, for a direct comparison
+// with CMS HIN-18-014, JHEP 05 (2021) 284, which reports R = 0.4 jets at |eta| < 2). < 0 = the analysis default etaMax
+// (1.6, common.h). Set > 0 to replace it in EVERY reco-jet cut of pp_scan.C (incl. the Z+jet balance) and to widen the
+// eta axes of the h_*JetEta* maps to +-jetEtaMaxOverride (same 0.02 bin width), so |eta| < 1.6 is still a projection.
+// Adds _jetEta<x>p<y> to the output name. System8 away jets keep their own 1.6 (system8.h).
+double jetEtaMaxOverride = 2.0;   // 2026-12-08: set for the HIN-18-014 comparison scans; -1 = analysis default 1.6
+inline double jetEtaMaxUsed(){ return jetEtaMaxOverride > 0 ? jetEtaMaxOverride : etaMax; }

@@ -298,7 +298,26 @@ TH1D *h_dimuonMass_sameSign;
 void pp_scan(TString inputFile, TString outputFile); // forward declaration
 
 // standalone entry point: pp_scan(N) reads file N from the list and writes to EOS
-void pp_scan(int group = 1){
+// sample (2026-12-08): overrides the dataset and jet-trigger flags of config_pp.h, so the inclusive-jet legs of the
+// stitch can be queued together (condor_pp_jetScans.py); every other flag stays the config's.
+//   0 = config_pp.h as is
+//   1 = MinBias (ZeroBias), no trigger requirement
+//   2 = HighEGJet, HLT_HIAK4PFJet80
+//   3 = HighEGJet, HLT_HIAK4PFJet100
+// 1-3 also switch off the mu12 trigger-efficiency weight, as in the nominal pp jet scans (2026-7-6 / 7-27).
+void pp_scan(int group = 1, int sample = 0){
+
+  if(sample < 0 || sample > 3){ cout << "pp_scan: sample must be 0-3, got " << sample << endl; return; }
+  if(sample > 0){
+    doSingleMuonSample = false;
+    doMinBiasSample    = (sample == 1);
+    doHighEGJetSample  = (sample >= 2);
+    applyJet15Trigger = applyJet30Trigger = applyJet40Trigger = applyJet60Trigger = false;
+    applyAntiMu5Jet30Trigger = applyAntiMu5Jet40Trigger = applyAntiMu5Jet60Trigger = false;
+    applyJet80Trigger  = (sample == 2);
+    applyJet100Trigger = (sample == 3);
+    applyMu12TriggerEfficiencyCorrection = false;
+  }
 
   if(fillMu5){ muPtCut = 7.0; muPtMaxCut = 15.0; }
   else if(fillMu7){ muPtCut = 9.0; muPtMaxCut = 15.0; }
@@ -321,6 +340,8 @@ void pp_scan(int group = 1){
     doJESCorrection,doBJetNeutrinoEnergyShift,doJERCorrection,
 							 apply_JER_smear,apply_JEU_shift_up,apply_JEU_shift_down,muPtCut,muPtMaxCut,fillMu5,fillMu7,fillMu12, useCaloJetsOverride, useManualJEC, skipCaloL2L3Residual, requireCaloJetMatch);
   if(fillMu5 && weightMu5Prescale) outputDatasetName.Insert(outputDatasetName.Last('_'), "_mu5PrescaleWeighted");   // before the date
+  if(jetEtaMaxOverride > 0)   // config_pp.h: reco-jet |eta| acceptance; before the date
+    outputDatasetName.Insert(outputDatasetName.Last('_'), TString(Form("_jetEta%.1f", jetEtaMaxOverride)).ReplaceAll(".", "p"));
   TString outputDir = Form("%s%s",outputBaseDir.Data(),outputDatasetName.Data());
 
   if(group == 0){ // query mode for condor submit scripts
@@ -541,21 +562,23 @@ void pp_scan(TString inputFile, TString outputFile){
     h_jetTrkMaxFractionRaw_rawJetPt = new TH2D("h_jetTrkMaxFractionRaw_rawJetPt","jetTrkMax/raw p_{T}^{jet} vs raw p_{T}^{jet}, before trkMax filter",NPtBins,ptMin,ptMax,110,0.0,1.1);
     h_muTaggedRecoJetPt = new TH1D("h_muTaggedRecoJetPt","#mu-tagged reco p_{T}^{jet}",NPtBins,ptMin,ptMax);
     h_muTaggedRecoJetPt_triggerOn = new TH1D("h_muTaggedRecoJetPt_triggerOn","#mu-tagged reco p_{T}^{jet}, trigger ON",NPtBins,ptMin,ptMax);
-    h_inclRecoJetEta = new TH1D("h_inclRecoJetEta","incl. reco #eta^{jet}",NEtaBins,etaMin,etaMax);
+    // eta axes follow the jet acceptance (config_pp.h jetEtaMaxOverride), same 0.02 bin width as NEtaBins over etaMin-etaMax
+    const int nEtaBinsJet = TMath::Nint(NEtaBins * 2. * jetEtaMaxUsed() / (etaMax - etaMin));
+    h_inclRecoJetEta = new TH1D("h_inclRecoJetEta","incl. reco #eta^{jet}",nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
     h_inclRecoJetPhi = new TH1D("h_inclRecoJetPhi","incl. reco #phi^{jet}",NPhiBins,phiMin,phiMax);
-    h_inclRecoJetPt_inclRecoJetEta = new TH2D("h_inclRecoJetPt_inclRecoJetEta","incl. reco #eta^{jet} vs. incl. reco p_{T}^{jet}",NPtBins,ptMin,ptMax,NEtaBins,etaMin,etaMax);
+    h_inclRecoJetPt_inclRecoJetEta = new TH2D("h_inclRecoJetPt_inclRecoJetEta","incl. reco #eta^{jet} vs. incl. reco p_{T}^{jet}",NPtBins,ptMin,ptMax,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
     h_inclRecoJetPt_inclRecoJetPhi = new TH2D("h_inclRecoJetPt_inclRecoJetPhi","incl. reco #phi^{jet} vs. incl. reco p_{T}^{jet}",NPtBins,ptMin,ptMax,NPhiBins,phiMin,phiMax);
     // ------------------------------ incl. reco jets + incl. reco muon tag ----
     h_inclRecoJetPt_inclRecoMuonTag = new TH1D("h_inclRecoJetPt_inclRecoMuonTag","incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax);
-    h_inclRecoJetEta_inclRecoMuonTag = new TH1D("h_inclRecoJetEta_inclRecoMuonTag","incl. reco #eta^{jet}, tagged with incl. reco muon",NEtaBins,etaMin,etaMax);
+    h_inclRecoJetEta_inclRecoMuonTag = new TH1D("h_inclRecoJetEta_inclRecoMuonTag","incl. reco #eta^{jet}, tagged with incl. reco muon",nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
     h_inclRecoJetPhi_inclRecoMuonTag = new TH1D("h_inclRecoJetPhi_inclRecoMuonTag","incl. reco #phi^{jet}, tagged with incl. reco muon",NPhiBins,phiMin,phiMax);
-    h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag = new TH2D("h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag","incl. reco #eta^{jet} vs. incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax,NEtaBins,etaMin,etaMax);
+    h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag = new TH2D("h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag","incl. reco #eta^{jet} vs. incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
     h_inclRecoJetPt_inclRecoJetPhi_inclRecoMuonTag = new TH2D("h_inclRecoJetPt_inclRecoJetPhi_inclRecoMuonTag","incl. reco #phi^{jet} vs. incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax,NPhiBins,phiMin,phiMax);
     // ---------- events w/ incl. reco jet + incl. reco muon tag + trigger on --
     h_inclRecoJetPt_inclRecoMuonTag_triggerOn = new TH1D("h_inclRecoJetPt_inclRecoMuonTag_triggerOn","incl. reco p_{T}^{jet}, tagged with incl. reco muon, trigger ON",NPtBins,ptMin,ptMax);
-    h_inclRecoJetEta_inclRecoMuonTag_triggerOn = new TH1D("h_inclRecoJetEta_inclRecoMuonTag_triggerOn","incl. reco #eta^{jet}, tagged with incl. reco muon, trigger ON",NEtaBins,etaMin,etaMax);
+    h_inclRecoJetEta_inclRecoMuonTag_triggerOn = new TH1D("h_inclRecoJetEta_inclRecoMuonTag_triggerOn","incl. reco #eta^{jet}, tagged with incl. reco muon, trigger ON",nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
     h_inclRecoJetPhi_inclRecoMuonTag_triggerOn = new TH1D("h_inclRecoJetPhi_inclRecoMuonTag_triggerOn","incl. reco #phi^{jet}, tagged with incl. reco muon, trigger ON",NPhiBins,phiMin,phiMax);
-    h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag_triggerOn = new TH2D("h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag_triggerOn","incl. reco #eta^{jet} vs. incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax,NEtaBins,etaMin,etaMax);
+    h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag_triggerOn = new TH2D("h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag_triggerOn","incl. reco #eta^{jet} vs. incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
     h_inclRecoJetPt_inclRecoJetPhi_inclRecoMuonTag_triggerOn = new TH2D("h_inclRecoJetPt_inclRecoJetPhi_inclRecoMuonTag_triggerOn","incl. reco #phi^{jet} vs. incl. reco p_{T}^{jet}, tagged with incl. reco muon",NPtBins,ptMin,ptMax,NPhiBins,phiMin,phiMax);
     h_dimuonMass = new TH1D("h_dimuonMass","dimuon mass (opposite sign); m_{#mu#mu} [GeV]; Entries",NDimuonMassBins,dimuonMassMin,dimuonMassMax);
     h_dimuonMass_sameSign = new TH1D("h_dimuonMass_sameSign","dimuon mass (same sign); m_{#mu#mu} [GeV]; Entries",NDimuonMassBins,dimuonMassMin,dimuonMassMax);
@@ -1026,7 +1049,7 @@ void pp_scan(TString inputFile, TString outputFile){
 	int muIdx = -1;   // index of the tagging muon (muonIP3D.h maps)
 
 	// jet kinematic cuts
-	if(TMath::Abs(y) > etaMax || x < jetPtCut) continue;
+	if(TMath::Abs(y) > jetEtaMaxUsed() || x < jetPtCut) continue;
 
 	eventHasGoodJet = true;
 	if(x > leadingRecoJetPt){
@@ -1313,7 +1336,7 @@ void pp_scan(TString inputFile, TString outputFile){
 	    if(doEtaPhiMask && etaPhiMask(yz, phz)) continue;
 	    if(doJESCorrection) xz = xz * fxn_JES_Corr->Eval(xz);
 	    xz = applyJEU_JER(xz, JEU, JER_fxn, randomGenerator, fitFxn_PYTHIA_JERCorrection, neutrino_tag_fraction, neutrino_energy_map);
-	    if(xz < 0 || TMath::Abs(yz) > etaMax || xz < jetPtCut) continue;
+	    if(xz < 0 || TMath::Abs(yz) > jetEtaMaxUsed() || xz < jetPtCut) continue;
 	    if(zjb::nearZMuon(zCand, yz, phz) || !zjb::backToBack(zCand, phz)) continue;
 	    if(xz > zjLead) zjLead = xz;
 	  }

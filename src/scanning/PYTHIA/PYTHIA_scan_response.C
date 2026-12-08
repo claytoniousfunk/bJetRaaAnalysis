@@ -311,6 +311,8 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
   // the name builder always writes _mu12_pTmu-<cut>_tight; name the mu5 / mu7 window instead (with the jet-branch
   // muon there is no muon ID; with useAnalysisMuonTag the mu5 / mu7 ID is hybridSoft, as PYTHIA_scan.C)
   if(!fillMu12) outputDatasetName.ReplaceAll(Form("_mu12_pTmu-%2.0f_tight",muPtCut), Form("_%s_pTmu-%.0fto%.0f", fillMu5 ? "mu5" : "mu7", muPtCut, muPtMaxCut));
+  if(jetEtaMaxOverride > 0)   // config_PYTHIA.h: jet |eta| acceptance; before the date
+    outputDatasetName.Insert(outputDatasetName.Last('_'), TString(Form("_jetEta%.1f", jetEtaMaxOverride)).ReplaceAll(".", "p"));
 
   //outputDatasetName.Append("_noNeutrinoInfo");
   TString outputDir = Form("%s%s",outputBaseDir.Data(),outputDatasetName.Data());
@@ -411,8 +413,11 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
   // h_matchedRecoJetPt_genJetPt_allJets, [1] = of h_matchedRecoJetPt_genJetPt_bJets_muTagged;
   // same 5 GeV pT bins, so a projection over an |eta| range is a drop-in matrix.
   TH3D *h_matchedRecoJetPt_genJetPt_absEta[2];
-  const int kNRespAbsEta = 8;
-  const double respAbsEtaEdges[kNRespAbsEta+1] = {0., 0.5, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6};
+  // |eta^reco| edges to 1.6, then in 0.1 steps to the jet acceptance (config_PYTHIA.h jetEtaMaxOverride)
+  std::vector<double> respAbsEtaEdgesV = {0., 0.5, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6};
+  for(int e = 17; e <= TMath::Nint(10.*jetEtaMaxUsed()); e++) respAbsEtaEdgesV.push_back(0.1*e);
+  const int kNRespAbsEta = (int) respAbsEtaEdgesV.size() - 1;
+  const double *respAbsEtaEdges = respAbsEtaEdgesV.data();
   {
     std::vector<double> respPtEdges(NPtBins+1);
     for(int b = 0; b <= NPtBins; b++) respPtEdges[b] = ptMin + b*(ptMax - ptMin)/NPtBins;
@@ -525,13 +530,15 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
   h_matchedRecoJetPtOverGenJetPt_recoJetPt[5] = new TH2D("h_matchedRecoJetPtOverGenJetPt_recoJetPt_gJets","matchedRecoJetPt/genJetPt vs recoJetPt, gJets",500,0,5,NPtBins,ptMin,ptMax);
   h_matchedRecoJetPtOverGenJetPt_recoJetPt[6] = new TH2D("h_matchedRecoJetPtOverGenJetPt_recoJetPt_xJets","matchedRecoJetPt/genJetPt vs recoJetPt, xJets",500,0,5,NPtBins,ptMin,ptMax);
 
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[0] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_allJets","matchedRecoJetPt/genJetPt vs genJetEta, all flavors",500,0,5,NEtaBins,etaMin,etaMax);
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[1] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_bJets","matchedRecoJetPt/genJetPt vs genJetEta, bJets",500,0,5,NEtaBins,etaMin,etaMax);
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[2] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_cJets","matchedRecoJetPt/genJetPt vs genJetEta, cJets",500,0,5,NEtaBins,etaMin,etaMax);
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[3] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_udJets","matchedRecoJetPt/genJetPt vs genJetEta, udJets",500,0,5,NEtaBins,etaMin,etaMax);
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[4] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_sJets","matchedRecoJetPt/genJetPt vs genJetEta, sJets",500,0,5,NEtaBins,etaMin,etaMax);
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[5] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_gJets","matchedRecoJetPt/genJetPt vs genJetEta, gJets",500,0,5,NEtaBins,etaMin,etaMax);
-  h_matchedRecoJetPtOverGenJetPt_genJetEta[6] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_xJets","matchedRecoJetPt/genJetPt vs genJetEta, xJets",500,0,5,NEtaBins,etaMin,etaMax);
+  // eta axes follow the jet acceptance (config_PYTHIA.h jetEtaMaxOverride), same 0.02 bins as NEtaBins over etaMin-etaMax
+  const int nEtaBinsJet = TMath::Nint(NEtaBins * 2. * jetEtaMaxUsed() / (etaMax - etaMin));
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[0] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_allJets","matchedRecoJetPt/genJetPt vs genJetEta, all flavors",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[1] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_bJets","matchedRecoJetPt/genJetPt vs genJetEta, bJets",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[2] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_cJets","matchedRecoJetPt/genJetPt vs genJetEta, cJets",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[3] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_udJets","matchedRecoJetPt/genJetPt vs genJetEta, udJets",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[4] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_sJets","matchedRecoJetPt/genJetPt vs genJetEta, sJets",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[5] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_gJets","matchedRecoJetPt/genJetPt vs genJetEta, gJets",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
+  h_matchedRecoJetPtOverGenJetPt_genJetEta[6] = new TH2D("h_matchedRecoJetPtOverGenJetPt_genJetEta_xJets","matchedRecoJetPt/genJetPt vs genJetEta, xJets",500,0,5,nEtaBinsJet,-jetEtaMaxUsed(),jetEtaMaxUsed());
 
   h_matchedNeutrinoPtOverRecoJetPt_recoJetPt[0] = new TH2D("h_matchedNeutrinoPtOverRecoJetPt_recoJetPt_allJets","matchedNeutrinoPt / recoJetPt vs. recoJetPt, all flavors",500,0,5,NPtBins,ptMin,ptMax);
   h_matchedNeutrinoPtOverRecoJetPt_recoJetPt[1] = new TH2D("h_matchedNeutrinoPtOverRecoJetPt_recoJetPt_bJets","matchedNeutrinoPt / recoJetPt vs. recoJetPt, bJets",500,0,5,NPtBins,ptMin,ptMax);
@@ -785,7 +792,7 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
 	if(doJetTrkMaxFilter && !passesJetTrkMaxFilter(em->jetTrkMax[i], pt_i)) continue;
 	if(doEtaPhiMask && etaPhiMask(eta_i, phi_i)) continue;
 	if(doJESCorrection) pt_i = pt_i * fxn_JES_Corr->Eval(pt_i);
-	if(TMath::Abs(eta_i) > etaMax || pt_i < jetPtCut) continue;
+	if(TMath::Abs(eta_i) > jetEtaMaxUsed() || pt_i < jetPtCut) continue;
 	for(int m = 0; m < em->nMu; m++){
 	  if(!passesRecoMuonCuts(em, m, matchFlagR.data())) continue;
 	  if(doWDecayFilter && isWDecayMuon(em->muPt->at(m), pt_i)) continue;
@@ -801,7 +808,7 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
     // data / PYTHIA reco ratio at the leading muon-tagged reco jet's pT
     // (headers/fitParameters/leadMuTagEventWeight_PYTHIA_PF.h). Muon tag = the
     // muon tag of the response fills below (jetIsMuTagged); reco jets as
-    // the reco loop below sees them (calo-match ID, |eta| < 1.6) plus pT > jetPtCut.
+    // the reco loop below sees them (calo-match ID, |eta| < jetEtaMaxUsed()) plus pT > jetPtCut.
     // Fakes count too, since the data cannot tell them apart. Computed ahead of
     // every fill, so all histograms of the event carry it; events with no tagged
     // jet keep weight 1. The pThat weight cut above stays on the pThat weight.
@@ -809,7 +816,7 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
       double leadMuTagRecoPt = -1.;
       for(int i = 0; i < em->njet; i++){
 	if(failsCaloJetMatch(i)) continue;
-	if(fabs(em->jeteta[i]) > 1.6) continue;
+	if(fabs(em->jeteta[i]) > jetEtaMaxUsed()) continue;
 	if(!jetIsMuTagged(i)) continue;
 	JEC.SetJetPT(em->rawpt[i]);
 	JEC.SetJetEta(em->jeteta[i]);
@@ -839,7 +846,7 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
       // it would leave every jet in whatever the array last held.
       int recoJetFlavor_i = recoJetFlavorFor(useCaloJetsOverride, i, em);
       double minDr_i = 100.0;
-      if(fabs(recoJetEta_i) > 1.6) continue;
+      if(fabs(recoJetEta_i) > jetEtaMaxUsed()) continue;
       if(recoJetPt_i > leadingRecoJetPt) leadingRecoJetPt = recoJetPt_i;
 
       bool hasGenJetMatch_i = false;
@@ -916,7 +923,7 @@ void PYTHIA_scan_response(int group = 1, int parity = -1){
       double matchedRawJetPt = 0.0;
       double matchedNeutrinoPt = 0.0;
       			
-      if(TMath::Abs(y) > etaMax) continue;
+      if(TMath::Abs(y) > jetEtaMaxUsed()) continue;
 
       bool hasGenMuonMatch = false;
       // loop through gen particles to find gen-muon match
