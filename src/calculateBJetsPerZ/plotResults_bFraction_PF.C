@@ -7,7 +7,8 @@
 // User: "remake figure 66 to results-style standards" (AN fig:bFraction; replaces the 3x2 figure
 // bJetFraction_PF_withSys_<tag>.pdf that bJetsPerZSys_PF_PbPb.C draws from its raw file).
 // The normalization (h_normRel_total_bOverIncl: tagging-muon efficiency; N_Z cancels) is not in the
-// boxes and is printed in each panel.
+// boxes and is printed in each panel; 4th arg showNorm = false leaves it out (outputs _noNorm,
+// the HIN-23-008 paper figure, 2026-12-08, user).
 //
 // Input:  rootFiles/systematics/bJetsPerZSys_PF_MBcaloMatched_JEUppCorr<fileTag>.root
 //         h_nom_bOverIncl_<sys>, h_statRel_bOverIncl_<sys>, h_sysRel_total_bOverIncl_<sys>, h_normRel_total_bOverIncl_<sys>
@@ -20,7 +21,7 @@
 #include "../../headers/plotting/gridPads.h"
 
 void plotResults_bFraction_PF(TString fileTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D7bins_nIterOpt_noRecoFloor_normSep_noStitch",
-                              double ptMin = 80., double ptMax = 300., double yMax = 8.)
+                              double ptMin = 80., double ptMax = 300., double yMax = 8., bool showNorm = true)
 {
   initPlotStyle();
   TFile *fb = TFile::Open("../../rootFiles/systematics/bJetsPerZSys_PF_MBcaloMatched_JEUppCorr" + fileTag + ".root");
@@ -56,7 +57,7 @@ void plotResults_bFraction_PF(TString fileTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D
     printf("   norm. %.1f%%\n", 100.*norm);
     styleH(h, hexData, markFilledCircle, 1.3); h->Draw("E1 X0 same");
     g.text(i, 0, 0.10, lab[i], ts);
-    if(norm > 0.) g.text(i, 0, 0.19, Form("norm. #pm%.1f%%", 100.*norm), ts2);
+    if(showNorm && norm > 0.) g.text(i, 0, 0.19, Form("norm. #pm%.1f%%", 100.*norm), ts2);
   }
   // jet definition at the data-free bottom of the 50-80% panel; no stat. / syst. legend (bars and boxes are implied, as in the results figures)
   g.at(1, 0)->cd();
@@ -70,5 +71,5 @@ void plotResults_bFraction_PF(TString fileTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D
   g.cmsLabel(cv, "Internal", "PbPb 1.72 nb^{-1}, pp 302.7 pb^{-1} (5.02 TeV)", 1.6);
   const TString oDir = "../../figures/fullChain_PF_MBcaloMatched/14_fileTag/";
   gSystem->mkdir(oDir, true);
-  savePdfTight(cv, oDir + "results_bFraction_PF_MBcaloMatched_JEUppCorr" + fileTag + ".pdf");
+  savePdfTight(cv, oDir + "results_bFraction_PF_MBcaloMatched_JEUppCorr" + fileTag + (showNorm ? "" : "_noNorm") + ".pdf");
 }
