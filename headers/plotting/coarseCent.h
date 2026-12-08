@@ -21,14 +21,17 @@
 #include "TFile.h"
 #include "TH1D.h"
 #include "TH2D.h"
+#include "TMath.h"
 
+// Not const since 2026-10-15: setCoarseSchemeATLAS() below swaps in the ATLAS
+// classes. Nothing changes unless a macro calls it.
 const int   NCoarse = 4;
-const int   coarseSliceLo[NCoarse] = { 1,  3,  7, 11};
-const int   coarseSliceHi[NCoarse] = { 2,  6, 10, 16};
+int         coarseSliceLo[NCoarse] = { 1,  3,  7, 11};
+int         coarseSliceHi[NCoarse] = { 2,  6, 10, 16};
 const char *coarseLabel[NCoarse]   = { "0-10%", "10-30%", "30-50%", "50-80%" };
 const char *coarseTag[NCoarse]     = { "0to10pct", "10to30pct", "30to50pct", "50to80pct" };
-const int   coarseHiBinLo[NCoarse] = {  0,  20,  60, 100};
-const int   coarseHiBinHi[NCoarse] = { 20,  60, 100, 160};
+int         coarseHiBinLo[NCoarse] = {  0,  20,  60, 100};
+int         coarseHiBinHi[NCoarse] = { 20,  60, 100, 160};
 
 const int   NCoarse5 = 5;
 const int   coarseSliceLo5[NCoarse5] = { 0,  1,  3,  7, 11};
@@ -108,4 +111,90 @@ inline TH1D* projectY(TH2D *h, double lo, double hi, const char *name)
   TH1D *p = h->ProjectionX(name, b1, b2);
   p->SetDirectory(nullptr);
   return p;
+}
+
+// ---- ATLAS centrality classes (2026-10-15) ----------------------------------------
+// setCoarseSchemeATLAS(fData) makes "class ci" mean, in every helper above and in
+// any macro looping over coarseSliceLo/Hi:
+//   C1 = 0-20% (slices 1-4), C2 = 20-50% (5-10), C3 = 50-80% (11-16),
+//   C4 = 0-80% (1-16; a SUM of slices, not the scan's own C0 -- as the inclusive
+//        chain's "ATLAS" mode, inclusiveJetsPerZSys_PF.C)
+// for comparisons with arXiv:2204.13530 (ATLAS b-jet R_AA and the LIDO model).
+//
+// Files with the four NOMINAL classes only (no ultraFineCentBins in the name, e.g.
+// the PFJets PYTHIA+HYDJET templates and b response) cannot be split. For those,
+// class ci is APPROXIMATED by mixing the nominal classes that overlap it,
+// coarseMixW[ci][k] = Z(slices of ci inside nominal class k) / Z(slices of ci),
+// Z = opposite-sign dimuons at 60-120 GeV per slice in fData (h_dimuonMass_C<s>):
+// the data's hard-process population, so each nominal class enters with the share
+// of the class's jets it stands in for (weights printed by the setter);
+// 50-80% is exact. nominalMix applies it, each
+// nominal class normalised per MC event first (normHist, see there).
+// Default (no call): identity weights, and nominalMix returns class ci + 1 as is.
+bool   coarseSchemeATLAS = false;
+double coarseMixW[NCoarse][NCoarse] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+inline bool setCoarseSchemeATLAS(TFile *fData)
+{
+  const int nomLo[NCoarse] = {1, 3, 7, 11}, nomHi[NCoarse] = {2, 6, 10, 16};
+  const int lo[NCoarse] = {1, 5, 11, 1}, hi[NCoarse] = {4, 10, 16, 16};
+  static const char *lab[NCoarse] = {"0-20%", "20-50%", "50-80%", "0-80%"};
+  static const char *tg[NCoarse]  = {"0to20pct", "20to50pct", "50to80pct", "0to80pct"};
+  double zSl[17] = {0};
+  for(int s = 1; s <= 16; s++){
+    TH1D *h = nullptr; fData->GetObject(Form("h_dimuonMass_C%d", s), h);
+    if(!h){ printf("ERROR: h_dimuonMass_C%d missing in %s\n", s, fData->GetName()); return false; }
+    zSl[s] = h->Integral(h->FindBin(60. + 1e-6), h->FindBin(120. - 1e-6));
+  }
+  for(int c = 0; c < NCoarse; c++){
+    coarseSliceLo[c] = lo[c]; coarseSliceHi[c] = hi[c]; coarseLabel[c] = lab[c]; coarseTag[c] = tg[c];
+    coarseHiBinLo[c] = 10*(lo[c] - 1); coarseHiBinHi[c] = 10*hi[c];
+    double tot = 0.;
+    for(int s = lo[c]; s <= hi[c]; s++) tot += zSl[s];
+    printf("ATLAS class %-6s (slices %2d-%2d): nominal-class MC mix", lab[c], lo[c], hi[c]);
+    for(int k = 0; k < NCoarse; k++){
+      double z = 0.;
+      for(int s = TMath::Max(lo[c], nomLo[k]); s <= TMath::Min(hi[c], nomHi[k]); s++) z += zSl[s];
+      coarseMixW[c][k] = tot > 0. ? z/tot : 0.;
+      if(coarseMixW[c][k] > 0.) printf("  %.3f x C%d", coarseMixW[c][k], k + 1);
+    }
+    printf("\n");
+  }
+  coarseSchemeATLAS = true;
+  return true;
+}
+
+// Class ci of a NOMINAL-class file (histograms base_C1..C4 via fmt "..._C%d..."):
+// sum_k coarseMixW[ci][k] x H_k / N_k x N_tot, N_k = integral of normFmt for class
+// k (an every-event quantity: with one embedded PYTHIA event per event, gen jets
+// of all flavors per class are proportional to the events), N_tot = the N_k summed
+// over the mixed classes, so the result keeps the scale of raw counts. Every
+// histogram of a class gets the SAME factor, so flavor fractions within a class
+// are untouched. Identity weights: H_{ci+1} cloned, nothing scaled.
+template <class H>
+inline H* nominalMix(TFile *f, const char *fmt, int ci, const char *tag,
+                     const char *normFmt = "h_inclGenJetPt_flavor_C%d")
+{
+  int nUsed = 0; for(int k = 0; k < NCoarse; k++) if(coarseMixW[ci][k] > 0.) nUsed++;
+  if(nUsed == 1 && coarseMixW[ci][ci] == 1.){
+    H *h = nullptr; f->GetObject(Form(fmt, ci + 1), h);
+    if(!h) return nullptr;
+    H *c = (H*) h->Clone(Form("nmix_%s_%d", tag, ci)); c->SetDirectory(nullptr); return c;
+  }
+  double N[NCoarse] = {0}, Ntot = 0.;
+  for(int k = 0; k < NCoarse; k++){
+    if(coarseMixW[ci][k] <= 0.) continue;
+    TH1 *n = nullptr; f->GetObject(Form(normFmt, k + 1), n);
+    if(!n || n->Integral() <= 0.){ printf("ERROR: %s missing in %s\n", Form(normFmt, k + 1), f->GetName()); return nullptr; }
+    N[k] = n->Integral(); Ntot += N[k];
+  }
+  H *s = nullptr;
+  for(int k = 0; k < NCoarse; k++){
+    if(coarseMixW[ci][k] <= 0.) continue;
+    H *h = nullptr; f->GetObject(Form(fmt, k + 1), h);
+    if(!h){ delete s; return nullptr; }
+    const double a = coarseMixW[ci][k]*Ntot/N[k];
+    if(!s){ s = (H*) h->Clone(Form("nmix_%s_%d", tag, ci)); s->SetDirectory(nullptr); s->Sumw2(); s->Scale(a); }
+    else s->Add(h, a);
+  }
+  return s;
 }

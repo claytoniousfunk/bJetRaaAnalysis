@@ -393,6 +393,9 @@ void deriveTriggerThresholds_caloJets()
 
   TString figDir = Form("%s/figures/JetsPerZ", repo);
   gSystem->mkdir(figDir, kTRUE);
+  // newest manual-JEC pp MinBias scan: the absolute pp reference
+  const char *ppMinBiasFile = "pp_MinBias_caloJets_manualJEC_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-21.root";
+
   TString outDir = "./rootFiles/JetsPerZ";
   gSystem->mkdir(outDir, kTRUE);
 
@@ -428,8 +431,43 @@ void deriveTriggerThresholds_caloJets()
   report("Jet80 / Jet60",  ppC[1]);
   report("Jet100 / Jet80", ppC[2]);
   report("Jet100 / Jet60", ppCross);
-  printf("    Jet60 itself has NO absolute reference in these files; the pp floor below is\n"
-         "    where the relative curves are mutually flat, not a measured Jet60 turn-on.\n");
+
+  // ---- ABSOLUTE pp efficiency, against the manual-JEC MinBias scan ----------
+  // The 2026-09-21 pp MinBias scan reaches 50 GeV with 2.8e8 events, so it can
+  // finally serve as the unbiased denominator the relative curves lacked (the
+  // 2026-09-16 scan cut jets at 80 GeV and scattered over 2500-35000).
+  //
+  // It cannot be done with the h_leadJetPt_jetXX histograms: pp_scan.C still
+  // fills those from HLT_HIAK4PFJet* bits even in a calo scan. What IS a calo
+  // quantity is the event selection of the HighEGJet files, so the ratio of the
+  // two datasets' ungated leading-jet spectra is the calo trigger efficiency,
+  // up to the prescale that the plateau normalization divides out.
+  //
+  // CAVEAT, and the reason these are reported next to the relative curves
+  // rather than replacing them: the MinBias scan is manual-JEC while the
+  // 2026-09-15 trigger scans still carry the forest jtpt, which is 20-40% lower
+  // for calo jets. Numerator and denominator are therefore on different energy
+  // scales, which shifts the measured turn-on. Rescanning the pp triggers with
+  // useManualJEC removes it.
+  printf("\n=== pp calo jet triggers: ABSOLUTE efficiency vs MinBias (%s) ===\n", ppMinBiasFile);
+  Curve ppAbs[3];
+  TFile *f_pp_MB = openOrFail(Form("%s/rootFiles/scanningOuput/pp/%s", repo, ppMinBiasFile));
+  if(f_pp_MB){
+    TH1D *g = nullptr; f_pp_MB->GetObject("h_nEventsNoJetTrigSel", g);
+    if(g && g->GetMean() > 0.5) printf("  ERROR: the pp MinBias scan is jet-triggered, not a valid reference\n");
+    else{
+      TH1D *mbAllPP = getOrFail(f_pp_MB, "h_leadJetPt_all", "ppMBAll");
+      if(mbAllPP){
+        printf("  MinBias events %.4g, leading jets %.4g\n",
+               ((TH1D*)getOrFail(f_pp_MB, "h_vz", "ppMBVz"))->Integral(), mbAllPP->Integral());
+        for(int i = 0; i < 3; i++){
+          ppAbs[i] = makeCurve(hpp[i], mbAllPP, trigs[i], false, Form("effPP_%s_absMinBias", trigs[i].name));
+          report(Form("%s (abs. vs MinBias)", trigs[i].name), ppAbs[i]);
+        }
+        printf("    energy-scale caveat: MinBias is manualJEC, the trigger scans are forest jtpt\n");
+      }
+    }
+  }
 
   double ppFloor = -1.;
   if(ppC[1].good && ppC[2].good) ppFloor = TMath::Max(ppC[1].thr[0], ppC[2].thr[0]);
@@ -530,6 +568,16 @@ void deriveTriggerThresholds_caloJets()
     cv->SaveAs(Form("%s/triggerTurnOn_pp_caloJets.pdf", figDir.Data()));
     delete cv;
   }
+  if(ppAbs[1].eff || ppAbs[2].eff){
+    Curve set[3] = {ppAbs[0], ppAbs[1], ppAbs[2]};
+    const char *labs[3] = {"Jet60 / MinBias", "Jet80 / MinBias", "Jet100 / MinBias"};
+    TCanvas *cv = new TCanvas("c_turnOn_pp_abs", "", 700, 800);
+    cv->SetLeftMargin(0.15); cv->SetBottomMargin(0.12); cv->SetTopMargin(0.13); cv->SetRightMargin(0.05);
+    drawPanel(set, labs, 3, 0, "pp 5.02 TeV, calo jets, absolute trigger efficiency",
+              "vs manual-JEC MinBias (trigger scans still forest JEC)", false);
+    cv->SaveAs(Form("%s/triggerTurnOn_pp_caloJets_absMinBias.pdf", figDir.Data()));
+    delete cv;
+  }
   {
     const char *labs[3] = {"Jet60 (abs.)", "Jet80 / Jet60", "Jet100 / Jet80"};
     TCanvas *cv = new TCanvas("c_turnOn_PbPb", "", 700, 800);
@@ -574,6 +622,8 @@ void deriveTriggerThresholds_caloJets()
   if(ppC[1].eff)  ppC[1].eff->Write("effPP_Jet80_relJet60");
   if(ppC[2].eff)  ppC[2].eff->Write("effPP_Jet100_relJet80");
   if(ppCross.eff) ppCross.eff->Write("effPP_Jet100_relJet60");
+  for(int i = 0; i < 3; i++)
+    if(ppAbs[i].eff) ppAbs[i].eff->Write(Form("effPP_%s_absMinBias", trigs[i].name));
   for(int c = 1; c <= 4; c++)
     for(int i = 0; i < 3; i++)
       if(pbC[c][i].eff) pbC[c][i].eff->Write(Form("effPbPb_%s_C%d", trigs[i].name, c));

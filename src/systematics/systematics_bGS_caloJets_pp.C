@@ -32,9 +32,16 @@
 #include "../../headers/plotting/ratioPanel.h"
 #include "../../headers/functions/caloJetBPurityFit_pp.h"
 
-const double gsNominal = 0.175;
+double gsNominal = 0.175;   // bGSShiftNominal() (0 for PFJets), set in the macro
+// Calo: ABSOLUTE shifts around the nominal. PFJets (2026-10-21, user): RELATIVE, share = natural x
+// (1 + v), v = -50 .. +50% (systematics_caloJets_PbPb.C, same convention); the arrays are filled
+// in the macro, gsRelative switches the share formula.
 const int NGS = 7;
-const double gsShift[NGS] = {0.150, 0.155, 0.165, 0.175, 0.185, 0.195, 0.200};
+const double gsRelCalo[NGS] = {-0.025, -0.020, -0.010, 0., 0.010, 0.020, 0.025};
+const double gsRelPF[NGS]   = {-0.50, -0.375, -0.25, 0., 0.25, 0.375, 0.50};
+double gsRel[NGS];
+double gsShift[NGS] = {0.150, 0.155, 0.165, 0.175, 0.185, 0.195, 0.200};
+bool gsRelative = false;
 
 // Systematics are evaluated in every window, underflow (50-80 GeV) included,
 // since the unfolding needs them there too; windows without enough data (see
@@ -44,8 +51,19 @@ const int NPtSys = NPt;
 const char *outRoot = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/systematics/bPuritySys_bGS_caloJets_pp.root";
 const char *outFig  = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/systematics/bGS_caloJets_pp.pdf";
 
-void systematics_bGS_caloJets_pp()
+// coll: jet collection (jetCollectionInputs.h; "" = BJET_JETCOLL env or caloJets);
+// outputs carry collTag() in place of caloJets
+void systematics_bGS_caloJets_pp(const char *coll = "")
 {
+  setJetCollection(coll);
+  gsNominal = bGSShiftNominal();
+  gsRelative = bGSRelative();   // false in the purity variant (absolute +0.175, calo-style scan)
+  for(int k = 0; k < NGS; k++){ gsRel[k] = gsRelative ? gsRelPF[k] : gsRelCalo[k]; gsShift[k] = gsNominal + gsRel[k]; }
+  static const TString outRoot0 = outRoot, outFig0 = outFig;
+  static TString outRootC, outFigC;
+  outRootC = outRoot0; outRootC.ReplaceAll("caloJets", collTag()); outRootC.ReplaceAll(".root", TString(purVar()) + ".root"); outRoot = outRootC.Data();
+  outFigC  = outFig0;  outFigC.ReplaceAll("caloJets", collTag()); outFigC.ReplaceAll(".pdf", TString(purVar()) + ".pdf");  outFig  = outFigC.Data();
+  if(!dataPath[0] || !mcPath[0]){ printf("ERROR: the %s collection has no pp data / template scan\n", collTag()); return; }
   initPlotStyle();
   RooMsgService::instance().setGlobalKillBelow(RooFit::WARNING);
   gSystem->mkdir(gSystem->DirName(outRoot), kTRUE);
@@ -56,7 +74,7 @@ void systematics_bGS_caloJets_pp()
 
   TH1D *hP[NGS];
   for(int k = 0; k < NGS; k++){
-    hP[k] = new TH1D(Form("h_bPurity_bGS0p%03.0f", 1000*gsShift[k]),
+    hP[k] = new TH1D(Form("h_bPurity_bGS%s", bGSTag(gsShift[k]).Data()),
                      Form("b purity, bGS share + %.3f;#it{p}_{T}^{jet} [GeV];b purity", gsShift[k]),
                      NPtSys, ptEdges);
     hP[k]->SetDirectory(nullptr);
@@ -75,10 +93,11 @@ void systematics_bGS_caloJets_pp()
     TH1D *d05 = range05(projWin(fD, hName, lo, hi), Form("d05_%d", i));
     if(!fittable(d05)){ printf("%3.0f-%-5.0f  not fitted: %.0f data entries\n", lo, hi, d05->Integral()); continue; }
     Tpl t = buildTemplates(fM, lo, hi);
+    const double hiN = lightTailEdge(t);   // upper fit edge, where light+c dies out
     for(int k = 0; k < NGS; k++){
-      TH1D *b = bWithGS(t, TMath::Min(1., t.fGSnat + gsShift[k]));
-      FitRes r = doFit(d05, {b, t.lc});
-      hP[k]->SetBinContent(i+1, r.fb); hP[k]->SetBinError(i+1, r.efb);
+      TH1D *b = bWithGS(t, TMath::Min(1., gsRelative ? t.fGSnat*(1. + gsShift[k]) : t.fGSnat + gsShift[k]));
+      double e, p = purityNominal(d05, b, t, fitLo, hiN, &e);
+      hP[k]->SetBinContent(i+1, p); hP[k]->SetBinError(i+1, e);
     }
     double nom = hP[kNom]->GetBinContent(i+1), maxDev = 0.;
     for(int k = 0; k < NGS; k++) maxDev = TMath::Max(maxDev, fabs(hP[k]->GetBinContent(i+1) - nom)/nom);
@@ -95,9 +114,9 @@ void systematics_bGS_caloJets_pp()
   hP[kNom]->Write("h_bPurity_nominal");
   for(int k = 0; k < NGS; k++) hP[k]->Write();
   hRel->Write(); hAbs->Write(); hUp->Write(); hDown->Write();
-  TNamed info("info", Form("pp calo jets, 2-template ptRel fit %.0f-%.0f GeV. bGS share = PYTHIA natural + shift; "
+  TNamed info("info", Form("pp calo jets, 2-template ptRel fit %.0f GeV to the light+c %.2f quantile (purity over 0-%.0f GeV). bGS share = PYTHIA natural + shift; "
                             "nominal +%.3f, scanned %.3f-%.3f; systematic = max |relative deviation|. data: %s  MC: %s",
-                            fitLo, fitHi, gsNominal, gsShift[0], gsShift[NGS-1], gSystem->BaseName(dataPath), gSystem->BaseName(mcPath)));
+                            fitLo, lcTailQuantileNominal, fitHi, gsNominal, gsShift[0], gsShift[NGS-1], gSystem->BaseName(dataPath), gSystem->BaseName(mcPath)));
   info.Write();
   fo->Close();
   printf("\nwritten %s\n", outRoot);
@@ -120,12 +139,12 @@ void systematics_bGS_caloJets_pp()
   for(int i = 1; i <= NPtSys; i++){ hLo->SetBinError(i, 0); hHi->SetBinError(i, 0); }
   hLo->Draw("P same"); hHi->Draw("P same"); hN->Draw("E1 same");
   TLegend *leg = makeLegend(0.53, 0.70, 0.95, 0.88, 0.036);   // purities stay below ~0.52
-  leg->AddEntry(hN,  "nominal: g#rightarrowb#bar{b} share + 0.175", "lp");
+  leg->AddEntry(hN,  Form("nominal: g#rightarrowb#bar{b} share + %.3f", gsNominal), "lp");
   leg->AddEntry(hLo, "g#rightarrowb#bar{b} share + 0.150", "p");
   leg->AddEntry(hHi, "g#rightarrowb#bar{b} share + 0.200", "p");
   leg->Draw();
   TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.046);
-  la.DrawLatex(0.21, 0.84, "pp 5.02 TeV, calo jets");
+  la.DrawLatex(0.21, 0.84, Form("pp 5.02 TeV, %s", collLabel()));
   la.SetTextSize(0.038);
   la.DrawLatex(0.21, 0.78, "2-template #it{p}_{T}^{rel} fit");
 

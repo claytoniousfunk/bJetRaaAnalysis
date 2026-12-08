@@ -70,6 +70,7 @@
 // Output: rootFiles/bPurityResults/ptRelCSVv2_2D_PF_pp_<cats>_fit<max>.root
 //         figures/bPurity/PFJets_pp/csvV2_2D/{purity,tagSF,fit_<lo>to<hi>}_<cats>_fit<max>.pdf
 // Usage, from src/plots/bPurity/:  root -l -b -q 'fitPtRelCSVv2_2D_pp_PF.C("4cat", 5.0)'   (0-5 GeV nominal since 2026-10-24, user; 3.0 = the chain's edge)
+#include "../../../headers/functions/lightTemplateOutliers.h"
 #include "Math/Minimizer.h"
 #include "Math/Factory.h"
 #include "Math/Functor.h"
@@ -176,6 +177,7 @@ inline int catOf(double x){ for(int k = 0; k < K; k++) if(x < catUp[k]) return k
 // counts of the histograms 'names' in the window, ptRel 0.5 GeV x CSVv2 category; ratio[j]
 // (optional) scales ptRel bin j (axis smearing)
 bool fillCounts(TFile *f, const std::vector<TString> &names, double lo, double hi, double n[][NPR], double e2[][NPR], const double *ratio = nullptr){
+  lightOutliers::apply(f);   // heavy-weight single jets of the P+H DiJet light maps (no-op for every other file)
   for(const TString &nm : names){
     TH3D *h = nullptr; f->GetObject(nm, h);
     if(!h){ printf("ERROR: missing %s\n", nm.Data()); return false; }

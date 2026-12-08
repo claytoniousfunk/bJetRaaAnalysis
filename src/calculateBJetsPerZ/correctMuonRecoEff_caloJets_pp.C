@@ -108,9 +108,15 @@ void correctMuonRecoEff_caloJets_pp(const char *coll = "")
   printf("  (integrated value %.4f, for reference)\n", tnpIntegrated);
   // mu5 (BJET_MU5=1): no tag and probe for 7-15 GeV hybridSoft muons, so the scale factor is 1 (MC
   // efficiency only, carried in the tag frequency) and its uncertainty is not assigned
-  const double sf = mu5On() ? 1. : effAvg/effMC;
+  // Since 2026-12-04 (user: "assume the scale factors are 1 for now in muon reco") the scale factor is ONE
+  // and this step assigns no uncertainty: the muon-efficiency uncertainty is the muonEff source of
+  // bJetsPerZSys_PF_PbPb.C (|SF_ID - 1| (+) ...), as in PbPb. BJET_PP_MUSF=tnp = the tag-and-probe SF
+  // effAvg / effMC (0.9953) with its 0.93% uncertainty, the nominal until then.
+  const bool sfTnP = TString(gSystem->Getenv("BJET_PP_MUSF") ? gSystem->Getenv("BJET_PP_MUSF") : "") == "tnp";
+  const double sf = (mu5On() || !sfTnP) ? 1. : effAvg/effMC;
   if(mu5On()){ printf("MU5: muon data/MC scale factor set to 1 (no 7-15 GeV hybridSoft tag and probe), uncertainty 0\n"); relEff = 0.; }
-  printf("data/MC scale factor: %.4f / %.4f = %.4f\n", effAvg, effMC, sf);
+  else if(!sfTnP){ printf("muon data/MC scale factor set to 1 (nominal since 2026-12-04; BJET_PP_MUSF=tnp = %.4f), no uncertainty here\n", effAvg/effMC); relEff = 0.; }
+  printf("data/MC scale factor applied: %.4f (tag and probe %.4f / %.4f)\n", sf, effAvg, effMC);
 
   // ---- inputs -----------------------------------------------------------------
   TFile *fI = TFile::Open(inPath);
@@ -204,7 +210,7 @@ void correctMuonRecoEff_caloJets_pp(const char *coll = "")
     la.DrawLatex(0.21, 0.84, Form("pp 5.02 TeV, %s: b jets", collLabel()));
     la.SetTextSize(0.034);
     la.DrawLatex(0.21, 0.785, "unfolded, corrected for muon reco efficiency");
-    la.DrawLatex(0.21, 0.74, Form("(data/MC SF = %.3f / %.3f = %.3f)", effAvg, effMC, sf));
+    if(sf != 1.) la.DrawLatex(0.21, 0.74, Form("(data/MC SF = %.3f / %.3f = %.3f)", effAvg, effMC, sf)); else la.DrawLatex(0.21, 0.74, "(data/MC SF = 1)");
 
     pBot->cd();
     TH1D *rS = (TH1D*) cTot->Clone("rS"), *rT = (TH1D*) cStat->Clone("rT");

@@ -39,7 +39,9 @@
 // 300 for the AN, where the b-jet results go to 300 GeV; outputs then carry _to<ptMax>
 // simple-surface variant (BJET_PURITY_VARIANT=csvV2__surf): its light-yield source is stored under the name cMult
 inline bool surfVariantLabels(){ const char *e = std::getenv("BJET_PURITY_VARIANT"); return e && TString(e) == "csvV2__surf"; }
-void plotSysBreakdown_PF(TString inclTag = "", TString bTag = "", double ptMaxOpt = 200.){
+void plotSysBreakdown_PF(TString inclTag = "", TString bTag = "", double ptMaxOpt = 300., double perZYMax = -1.){
+  // perZYMax > 0 (2026-11-17, user: inclusive and b jets per Z "on the same y scale"): both per-Z rows drawn with y up to
+  // at least this, written with "_yCommon" appended (the auto-range figures stay as they are)
   const char *repo = "/home/clayton/Analysis/code/bJetRaaAnalysis";
   const double ptMin = 80., ptMax = ptMaxOpt;
   TFile *fPurPP = TFile::Open(Form("%s/rootFiles/systematics/bPuritySys_total_PFJets_pp%s.root", repo, ppPurVar()));
@@ -75,7 +77,7 @@ void plotSysBreakdown_PF(TString inclTag = "", TString bTag = "", double ptMaxOp
     }
     drawSysRow(nP, P.data(), keys.size(), keys.data(), labs.data(), ptMin, ptMax, what,
                "anti-#it{k}_{T} #it{R} = 0.4 PF jets,  #sqrt{#it{s}_{NN}} = 5.02 TeV",
-               Form("%s/figures/systematics/sysBreakdown_PF_%s%s%s.pdf", repo, tag, sfx.Data(), ptMax != 200. ? Form("_to%.0f", ptMax) : ""));
+               Form("%s/figures/systematics/sysBreakdown_PF_%s%s%s.pdf", repo, tag, sfx.Data(), ptMax != 300. ? Form("_to%.0f", ptMax) : ""));
   };
   const char *cl[4] = {"0-10%", "10-30%", "30-50%", "50-80%"};
 
@@ -96,9 +98,13 @@ void plotSysBreakdown_PF(TString inclTag = "", TString bTag = "", double ptMaxOp
     std::vector<Col> cols = {{"pp", fIncl, "h_sysRel_%s_pp_incl"}};
     for(int c = 4; c >= 1; c--) cols.push_back({cl[c-1], fIncl, Form("h_sysRel_%%s_C%d_incl", c)});
     figure("inclJetsPerZ", "inclusive jets per #it{N}_{Z}", inclSrc, cols, inclTag);
+    if(perZYMax > 0.){ sysRowYMaxFloor = perZYMax; figure("inclJetsPerZ", "inclusive jets per #it{N}_{Z}", inclSrc, cols, inclTag + "_yCommon"); sysRowYMaxFloor = 0.; }
     std::vector<Col> rz;
     for(int c = 4; c >= 1; c--) rz.push_back({Form("%s / pp", cl[c-1]), fIncl, Form("h_sysRel_%%s_PbPbOverPP_C%d_incl", c)});
     figure("RZ_incl", "inclusive #it{R}_{Z}", inclSrc, rz, inclTag);
+    std::vector<Col> rcpI;   // inclusive R_CP over 50-80% (appendix, 2026-12-07)
+    for(int c = 3; c >= 1; c--) rcpI.push_back({Form("%s / 50-80%%", cl[c-1]), fIncl, Form("h_sysRel_%%s_RCP_C%d_incl", c)});
+    figure("RCP_incl", "inclusive #it{R}_{CP}^{Z}", inclSrc, rcpI, inclTag);
   }
   // ---- muon-tagged b jets per Z, R_Z(b), double ratio
   const std::vector<Src> bSrc = {
@@ -111,6 +117,7 @@ void plotSysBreakdown_PF(TString inclTag = "", TString bTag = "", double ptMaxOp
     std::vector<Col> cols = {{"pp", fB, "h_sysRel_%s_b_pp"}};
     for(int c = 4; c >= 1; c--) cols.push_back({cl[c-1], fB, Form("h_sysRel_%%s_b_C%d", c)});
     figure("bJetsPerZ", "#it{b} jets per #it{N}_{Z}", bSrc, cols, bTag);
+    if(perZYMax > 0.){ sysRowYMaxFloor = perZYMax; figure("bJetsPerZ", "#it{b} jets per #it{N}_{Z}", bSrc, cols, bTag + "_yCommon"); sysRowYMaxFloor = 0.; }
     std::vector<Col> rz, dr;
     for(int c = 4; c >= 1; c--){
       rz.push_back({Form("%s / pp", cl[c-1]), fB, Form("h_sysRel_%%s_b_PbPbOverPP_C%d", c)});

@@ -35,7 +35,7 @@ void plotJEUShiftGen_PF(TString bTag = "")   // bTag "_7bins" (2026-11-16): only
   const double edges[] = {80, 90, 100, 110, 130, 150, 180, 200, 240, 280, 350, 500};
   const int nE = sizeof(edges)/sizeof(edges[0]) - 1;
   const int cls[5]  = {0, 4, 3, 2, 1};
-  const int nOpt[5] = {2, 2, 4, 6, 8};   // inclusive N_opt, Table tab:nIter (pp, 50-80 ... 0-10%)
+  const int nOpt[5] = {2, 2, 4, 6, 11};   // inclusive N_opt, Table tab:nIter (pp, 50-80 ... 0-10%), MSE minimum since 2026-12-07
 
   auto get = [&](int p, const char *v){
     TH1D *h = nullptr;
@@ -85,7 +85,7 @@ void plotJEUShiftGen_PF(TString bTag = "")   // bTag "_7bins" (2026-11-16): only
 
   }
   // muon-tagged b jets (2026-11-06): jeuShiftMC_bJets_PF.C, the chain's analytic shift applied to the
-  // reco projection of the b response, unfolded at the b-jet N_opt, reported bins 80-200 GeV
+  // reco projection of the b response, unfolded at the b-jet N_opt, reported bins 80-300 GeV (80-200 before 2026-12-04)
   TFile *fb = TFile::Open(Form("%sjeuShiftMC_bJets_PF%s.root", dir, bTag.Data()));
   if(!fb){ printf("ERROR: jeuShiftMC_bJets_PF.root missing (run src/unfoldTest/jeuShiftMC_bJets_PF.C)\n"); return; }
   TVectorD *nb = nullptr; fb->GetObject("optimalN", nb);
@@ -100,9 +100,9 @@ void plotJEUShiftGen_PF(TString bTag = "")   // bTag "_7bins" (2026-11-16): only
     if(!ru || !rd || !nb){ printf("ERROR: b-jet JEU ratios missing for %s\n", tagB[p]); return; }
     const int N = (int) (*nb)[idxB[p]];
     gb.at(p, 0)->cd();
-    TH1F *fr = gPad->DrawFrame(80., 0.50, 200., 1.60); gb.styleFrame(fr, p, 0, 0.075);
+    TH1F *fr = gPad->DrawFrame(80., 0.50, 300., 1.60); gb.styleFrame(fr, p, 0, 0.075);
     fr->GetXaxis()->SetLabelSize(0.075*gb.padW(0)/gb.padW(p)); fr->GetXaxis()->SetNdivisions(505);
-    TLine *one = new TLine(80., 1., 200., 1.); one->SetLineStyle(2); one->SetLineWidth(2); one->SetLineColor(kGray + 2); one->Draw();
+    TLine *one = new TLine(80., 1., 300., 1.); one->SetLineStyle(2); one->SetLineWidth(2); one->SetLineColor(kGray + 2); one->Draw();
     styleH(ru, okabeHex[6], markFilledSquare, 1.8);  ru->SetLineWidth(3); ru->Draw("P same");
     styleH(rd, okabeHex[5], markFilledDiamond, 2.4); rd->SetLineWidth(3); rd->Draw("P same");
     if(!lbU){ lbU = ru; lbD = rd; }

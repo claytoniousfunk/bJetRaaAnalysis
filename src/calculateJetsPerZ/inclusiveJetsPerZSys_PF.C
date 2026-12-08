@@ -62,8 +62,18 @@
 //        + the variation spectra (inclJetsPerZVariations_..._noFlatJEU.root): 9th argument true
 //        MinBias only, no stitching (_MBonly): 10th argument true
 //        fakeJets from the RCgeoCorr estimate only (_fakeGeoOnly): 11th argument true
-//        event-count trigger stitch (_evtCountStitch, header EVENT-COUNT STITCH): 12th argument true;
-//          compare with plotInclRZ_compareStitch_PF.C after the deck's dropSysSources passes
+//        NOMINAL STITCH since 2026-11-17 (user): the PRESCALE stitch (header PRESCALE STITCH) is the
+//          default in mode MBcaloMatched with the nominal classes (cent ""), under the plain output
+//          names. Environment BJET_INCL_STITCH=shape = the spectrum-matched stitch, the nominal
+//          until then (_shapeStitch); =evtCount or 12th argument true = the event-count stitch
+//          (_evtCountStitch). The 13th argument (prescale) is now the default and adds no tag.
+//          The centrality-slice modes (cent != ""), MinBias-only and mode "" have no event-count
+//          inputs and keep the spectrum-matched stitch under their old names.
+//          Why: in 0-10% Jet100 / (MinBias x effective prescale) is 0.81 / 0.85 / 0.90 at
+//          140-150 / 150-160 / 160-170 GeV and flat from 170 GeV, so the spectrum-matched stitch
+//          (switches 140 / 155 GeV) normalized MinBias in a window where Jet80 / Jet100 were not
+//          fully efficient: 0-10% R_Z 10-12% low at 80-130 GeV, 5% at 150 GeV.
+//          Compare two stitches with plotInclRZ_compareStitch_PF.C after the dropSysSources passes
 // Run from: src/calculateJetsPerZ/
 
 #if !(defined(__CINT__) || defined(__CLING__)) || defined(__ACLIC__)
@@ -163,6 +173,33 @@ bool fakeGeoOnlyMode = false;          // 11th argument: fakeJets without the "n
 // Jet100 edge, as the window variations); stitchNormStat = the counts' statistics.
 // _evtCountStitch in the name. Only the "" centrality path.
 bool evtCountStitch = false;
+// PRESCALE STITCH (13th argument, 2026-11-17, user: "redo the stitching using the prescales
+// instead of an integral method"): the event-count stitch above with the Jet80 leg normalized
+// by the RECORDED HLT prescale instead of the Jet80 & Jet100 overlap count:
+//   k_80 = sum of HLT_*Jet80*_Prescl over the fired Jet80 events / their number
+//          (h_prescale_jet80, filled once per fired event with a good jet; weighting each
+//          event by its prescale recovers the unprescaled count if the jet spectrum does not
+//          depend on the lumi section). PbPb from the 2026-10-06 ultraFine HardProbes Jet80
+//          scan (per class, 5% slices summed), pp from the 2026-10-06 HighEGJet Jet80 scan:
+//          the plain-PF Jet80 files of the chain do not book it, and the prescale is a
+//          property of the lumi section, not of the jet selection.
+// MinBias leg: the MinBias trigger prescale is not in the forests, and the MinBias forest is
+// one part of a split PD, so its luminosity is not known from prescales. k_MB stays the
+// measured effective MinBias prescale relative to the unprescaled Jet100 bit,
+// N_J100(HP) / N_(MB & Jet100) -- the event-count value. Switch points as the event-count
+// stitch. NOMINAL since 2026-11-17 (user), no tag in the name; _prescaleStitch files of
+// 2026-11-17 are the same results under the earlier opt-in name.
+bool prescaleK80 = false;
+const TString fPP80Prescl = scanDir + "pp/pp_HighEGJet_manualJEC_caloJetMatched_Jet80HLT_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-10-6.root";
+// mean prescale of a h_prescale_jetNN histogram (bins [p, p+1): the low edge is the value)
+double meanPrescale(TH1D *h, double *rel){
+  double n = 0., s1 = 0., s2 = 0.;
+  for(int b = 1; b <= h->GetNbinsX(); b++){ const double c = h->GetBinContent(b), p = h->GetXaxis()->GetBinLowEdge(b); n += c; s1 += c*p; s2 += c*p*p; }
+  if(n <= 0.){ *rel = 0.; return -1.; }
+  const double m = s1/n;
+  *rel = sqrt(TMath::Max(0., s2/n - m*m)/n)/m;
+  return m;
+}
 double cntJ80Lo[5]  = {115., 170., 145., 130., 120.};
 double cntJ100Lo[5] = {145., 180., 155., 150., 140.};
 double cntKMB[5], cntKMBrel[5], cntK80[5], cntK80rel[5];   // k_MB per MinBias EVENT-normalized spectrum
@@ -248,6 +285,15 @@ const double inclEdges[NInclE] = {60,70,80,90,100,110,130,150,180,200,240,280,35
 struct Axis { const char *tag; int n; const double *edges; };
 const int NAx = 2;
 Axis axes[NAx] = { {"incl", NInclE - 1, inclEdges}, {"bjet", NPt, ptEdges} };
+// FINE output axis (2026-11-17, user: "show me the RZ in finer bins"): environment
+// BJET_INCL_FINEAXIS=1 replaces the second ("bjet") axis by 10 GeV bins to 200 GeV, then wider,
+// tag "fine" (h_nom_PbPbOverPP_C<n>_fine, ...), outputs _fineAxis. The unfolding itself runs in the
+// response's native 5 GeV bins either way; only the output rebinning changes. Display only: the
+// b-jet chain needs the "bjet" axis, so it cannot read these files.
+const double fineEdges[22] = {60,70,80,90,100,110,120,130,140,150,160,170,180,190,200,220,240,260,280,320,400,500};
+bool fineAxisOn(){ const char *e = gSystem->Getenv("BJET_INCL_FINEAXIS"); return e && TString(e) == "1"; }
+// NOMINAL STITCH: environment BJET_INCL_STITCH = shape | evtCount | prescale (unset: the default of the mode)
+TString stitchEnv(){ const char *e = gSystem->Getenv("BJET_INCL_STITCH"); return e ? TString(e) : TString(""); }
 
 double nomFloor = 60.;   // set to 70 in MBcaloMatched mode, as calculateJetsPerZ.cc's nominalFloor()
 // Real-jet leakage of the mixed-event fake estimate (2026-10-21, user). The estimate carries a flat
@@ -267,7 +313,15 @@ double nomFloor = 60.;   // set to 70 in MBcaloMatched mode, as calculateJetsPer
 // with no alternative estimate, no fakeJets systematic in the fakeGeoOnly runs. 0.026 = the
 // leak-removed, fitted subtraction of 2026-11-05 (measureFakeLeakage_forestCS_PF.C).
 double fakeLeakNom = 0.;
+// 2026-12-06 (user): the combinatorial-jet systematic is the NON-CLOSURE of the mixed-event emulation
+// against the forest's own akCs4PF jets (AN fig:csJetVsForest, plotCSJetSpectra_vsForest_grid.C): the fake
+// estimate is scaled by 1 +- fakeNC[system]. fakeNC = the largest |emulated / forest - 1| per class over
+// 60-150 GeV in the full 2026-10-29 same-event scan (0-10% 1.8%, 10-30% 0.4%, 30-50% 0.3%, 50-80% 0.7%;
+// pp has no subtraction). BJET_FAKE_NC=0 switches the source off (the nominal until 2026-12-06).
+const double fakeNC[NS] = {0., 0.018, 0.004, 0.003, 0.007};
+bool fakeNCOn(){ const char *e = gSystem->Getenv("BJET_FAKE_NC"); return !(e && TString(e) == "0"); }
 struct Opts {
+  int    fakeNCvar = 0;        // +1 / -1: the fake estimate scaled by 1 +- fakeNC[s] (non-closure of the emulation)
   int    fakeAlt = 0;   // 0 nominal file, 1 alternative file, 2 no subtraction
   double leak = fakeLeakNom;   // fraction of the MinBias spectrum removed from the fake estimate as leakage
   int    fakeFitVar = 0;       // +1 / -1: the fit's 1 sigma band
@@ -456,6 +510,17 @@ bool loadInputs(){
       // raw[s].mb is per MinBias event for PbPb, raw counts for pp (loadInputs above)
       cntKMB[s] = (s == 0 ? 1. : nMB)/fMB;  cntKMBrel[s] = sqrt((1. - fMB)/nMBJ100);
       cntK80[s] = 1./f80;   cntK80rel[s] = sqrt((1. - f80)/nAnd);
+      if(prescaleK80){
+        TH1D *hp = nullptr;
+        if(s == 0){ TFile *pp80 = TFile::Open(fPP80Prescl); if(pp80) pp80->GetObject("h_prescale_jet80", hp); if(hp){ hp = (TH1D*) hp->Clone("psPP"); hp->SetDirectory(nullptr); } }
+        else hp = coarseSum1(u80, "h_prescale_jet80", s - 1, "psAA");
+        double rel = 0., k = hp ? meanPrescale(hp, &rel) : -1.;
+        if(k <= 0.){ printf("ERROR: h_prescale_jet80 missing or empty for %s\n", sysTag[s]); return false; }
+        printf("prescale stitch    %-12s k_80 = <HLT Jet80 prescale> %.4f +- %.3f%% over %.0f fired events   (event count %.4f, prescale / count %.4f)\n",
+               sysLabel[s], k, 100.*rel, hp->Integral(), cntK80[s], k/cntK80[s]);
+        cntK80[s] = k; cntK80rel[s] = rel;
+        delete hp;
+      }
       printf("event-count stitch %-12s k_MB %.4g per raw MinBias count +- %.1f%%   k_80 %.4f +- %.2f%%   switches %g / %g GeV\n",
              sysLabel[s], 1./fMB, 100.*cntKMBrel[s], cntK80[s], 100.*cntK80rel[s], cntJ80Lo[s], cntJ100Lo[s]);
     }
@@ -506,7 +571,7 @@ TH1D* stitch(int s, const Opts &oIn, const char *name, TH1D *relStat = nullptr){
       TH1D *fk = o.leak > 0. ? fakeLeakFit(R.fake[o.fakeAlt == 1 ? 1 : 0], R.mb, o.leak, o.fakeFitVar, "fktmp")
                              : (TH1D*) R.fake[o.fakeAlt == 1 ? 1 : 0]->Clone("fktmp");
       fk->SetDirectory(nullptr);
-      fk->Scale(cntKMB[s]); cMB->Add(fk, -1.); delete fk;
+      fk->Scale(cntKMB[s] * (1. + o.fakeNCvar * fakeNC[s])); cMB->Add(fk, -1.); delete fk;
     }
     for(int i = 0; i < out->GetSize(); i++){
       double pT = out->GetBinCenter(i);
@@ -552,7 +617,7 @@ TH1D* stitch(int s, const Opts &oIn, const char *name, TH1D *relStat = nullptr){
     TH1D *fk = o.leak > 0. ? fakeLeakFit(R.fake[o.fakeAlt == 1 ? 1 : 0], R.mb, o.leak, o.fakeFitVar, "fktmp")   // leak removed, fitted
                            : (TH1D*) R.fake[o.fakeAlt == 1 ? 1 : 0]->Clone("fktmp");
     fk->SetDirectory(nullptr);
-    fk->Scale(kMB); sMB->Add(fk, -1.); delete fk;
+    fk->Scale(kMB * (1. + o.fakeNCvar * fakeNC[s])); sMB->Add(fk, -1.); delete fk;
   }
 
   for(int i = 0; i < out->GetSize(); i++){
@@ -682,8 +747,11 @@ int dataLikeNopt(int s, const Opts &o, int nStart, int nMax = 50){   // 50 since
     auto unfoldFn = [&](TH2D *fine, TH1D *&truthOut){
       truthOut = fine->ProjectionY(Form("dlT_%s", sysTag[s]), 1, fine->GetNbinsX()); truthOut->SetDirectory(nullptr);
       return unfold(fine, m, n, o.floor, Form("dlU_%s", sysTag[s])); };
-    const double k = closureTilt > -90. ? closureTilt : fitPriorTilt(resp[s], unfoldFn, 80., 300., 8, false);
-    TH2D *P = closureTilt > -90. ? closureTiltRows(resp[s], closureTilt, Form("dlP_%s", sysTag[s])) : tiltGenRows(resp[s], k, Form("dlP_%s", sysTag[s]));
+    // BJET_CLOSURE_ALPHA=data (STUDY, 2026-12-07): alpha fitted to the data / MC reco shape over 80-500 GeV (fitRecoTilt)
+    const double kData = closureAlphaFromData() ? fitRecoTilt(resp[s], m, 80., inclEdges[NInclE-1], nullptr, nullptr, pass == 0, sysTag[s]) : 0.;
+    const double k = closureAlphaFromData() ? kData : closureTilt > -90. ? closureTilt : fitPriorTilt(resp[s], unfoldFn, 80., 300., 8, false);
+    TH2D *P = closureAlphaFromData() ? closureTiltRows(resp[s], kData, Form("dlP_%s", sysTag[s]))
+            : closureTilt > -90. ? closureTiltRows(resp[s], closureTilt, Form("dlP_%s", sysTag[s])) : tiltGenRows(resp[s], k, Form("dlP_%s", sysTag[s]));
     TH1D *pd = P->ProjectionX(Form("dlPd_%s", sysTag[s]), 1, P->GetNbinsY()); pd->SetDirectory(nullptr);
     for(int b = 1; b <= pd->GetNbinsX(); b++){ const double mc = m->GetBinContent(b); pd->SetBinError(b, mc > 0. ? pd->GetBinContent(b)*m->GetBinError(b)/mc : 0.); }
     TH1D *tt = P->ProjectionY(Form("dlTt_%s", sysTag[s]), 1, P->GetNbinsX()); tt->SetDirectory(nullptr);
@@ -706,10 +774,9 @@ int dataLikeNopt(int s, const Opts &o, int nStart, int nMax = 50){   // 50 since
       mseV.push_back(mse);
       delete U; delete Ua;
     }
-    best = plateauN(mseV);   // 5% plateau rule (2026-11-05, user), not the absolute minimum
-    { int nMin = 1; for(size_t i = 1; i < mseV.size(); i++) if(mseV[i] < mseV[nMin-1]) nMin = (int) i + 1;
-      printf("  -> N_opt %d (5%% plateau; absolute minimum at N = %d)\n", best, nMin); }
-    const bool stable = best == n || closureTilt > -90.; n = best;   // fixed tilt: k does not depend on N, one pass
+    best = optimalN(mseV);   // MSE minimum since 2026-12-07 (user); BJET_NOPT_RULE=plateau = the 5% plateau rule (2026-11-05 to 12-07)
+    printf("  -> N_opt %d (%s; absolute minimum at N = %d, 5%% plateau at N = %d)\n", best, nOptRuleName(), minimumN(mseV), plateauN(mseV));
+    const bool stable = best == n || closureTilt > -90. || closureAlphaFromData(); n = best;   // fixed tilt: k does not depend on N, one pass
     if(stable || pass == 2){   // keep the final pass
       gB->SetName(Form("g_dlClosure_bias2_%s", sysTag[s])); gV->SetName(Form("g_dlClosure_var_%s", sysTag[s])); gM->SetName(Form("g_dlClosure_mse_%s", sysTag[s]));
       dlSave.push_back(gB); dlSave.push_back(gV); dlSave.push_back(gM);
@@ -804,15 +871,28 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
                                    bool mbOnlyOpt = false,        // MinBias spectrum at every pT, no stitching (header); _MBonly
                                    bool fakeGeoOnly = false,      // fakeJets = the RCgeoCorr estimate only, no "no subtraction"
                                                                   // variation (2026-10-20, user); _fakeGeoOnly in the name
-                                   bool evtCount = false)         // event-count stitch (header, EVENT-COUNT STITCH); _evtCountStitch
+                                   bool evtCount = false,         // event-count stitch (header, EVENT-COUNT STITCH); _evtCountStitch
+                                   bool prescale = false)         // prescale stitch (header, PRESCALE STITCH): the default since 2026-11-17
+                                                                  // where it exists (Usage, NOMINAL STITCH); true forces it elsewhere (error)
 {
   tag = TString(pubZ::tag()) + tag;   // published N_Z nominal since 2026-11-09; BJET_NZ_SOURCE=own: _ownNZ, before every other prefix
   if(!ptBinGuard(tag)) return;   // 7-bin jet-pT axis variant (caloJetBPurityFitCore.h): the b-jet axis of this file
-  evtCountStitch = evtCount;
-  if(evtCount){
-    if(cent != "" || mode != "MBcaloMatched"){ printf("ERROR: the event-count stitch needs mode MBcaloMatched and cent \"\"\n"); return; }
-    tag = "_evtCountStitch" + tag;
-  }
+  // TRIGGER STITCH (header, NOMINAL STITCH): prescale stitch by default where it exists (mode
+  // MBcaloMatched, nominal classes, not MinBias-only); BJET_INCL_STITCH=shape = the spectrum-matched
+  // stitch, the nominal until 2026-11-17, _shapeStitch. Everything else keeps the spectrum-matched
+  // stitch under its old names.
+  const bool countOK = (mode == "MBcaloMatched" && cent == "");
+  const TString stEnv = stitchEnv();
+  if(stEnv != "" && stEnv != "shape" && stEnv != "evtCount" && stEnv != "prescale"){ printf("ERROR: BJET_INCL_STITCH is shape, evtCount or prescale\n"); return; }
+  const TString stDef  = (countOK && !mbOnlyOpt) ? "prescale" : "shape";
+  const TString stMode = evtCount ? "evtCount" : prescale ? "prescale" : stEnv != "" ? stEnv : stDef;
+  if(stMode != "shape" && !countOK){ printf("ERROR: the event-count / prescale stitch needs mode MBcaloMatched and cent \"\"\n"); return; }
+  prescaleK80 = stMode == "prescale";
+  evtCountStitch = stMode != "shape";
+  if(stMode != stDef) tag = "_" + stMode + "Stitch" + tag;
+  printf("TRIGGER STITCH: %s%s\n", stMode == "prescale" ? "prescales (Jet80 by its HLT prescale, MinBias by the Jet100-bit event count)"
+                                   : stMode == "evtCount" ? "event counts" : "spectrum matching",
+         stMode == stDef ? "  [default for this mode]" : Form("  [%s]", (const char*) ("_" + stMode + "Stitch")));
   fakeGeoOnlyMode = fakeGeoOnly;
   if(fakeGeoOnly) tag = "_fakeGeoOnly" + tag;
   noFlattenJEU = noFlatJEU;
@@ -884,7 +964,11 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
     if(!bjetAxis) axes[1] = {"atlas", 16, atlasPtEdges};
   }
   if(cent != ""){ tag = Form("_%sCent_%s%s", cent.Data(), trig.Data(), bjetAxis ? "_bjetAxis" : "") + tag; }
-  const TString sfx = TString(jeuPPCorr ? "_JEUppCorr" : "_JEUppUncorr") + tag;
+  if(fineAxisOn()){ axes[1] = {"fine", 21, fineEdges}; tag = "_fineAxis" + tag; printf("FINE output axis (BJET_INCL_FINEAXIS=1): second axis = 10 GeV bins to 200 GeV, _fineAxis\n"); }
+  // JES pp-PbPb: the argument jeuPPCorr only names the file ("_JEUppCorr", legacy); the treatment is
+  // uncorrelated since 2026-12-03 unless BJET_JEU_PPCORR=1 (purityVariant.h), which adds _jeuPPCorr
+  const bool jeuPPCorrEff = jeuPPCorr && jeuPPCorrOldOn();
+  const TString sfx = TString(jeuPPCorr ? "_JEUppCorr" : "_JEUppUncorr") + tag + (jeuPPCorr ? jeuPPCorrTag() : "");
   const TString outRoot = outStem + sfx + ".root";
   initPlotStyle();
   gSystem->mkdir(gSystem->DirName(outRoot), kTRUE);
@@ -1092,7 +1176,7 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
       TH1D *c = (TH1D*) g[k][s]->Clone(Form("h_var_JEU_%d_%s", k, sysTag[s])); c->SetDirectory(nullptr); savedVar.push_back(c);
       TH1D *r = (TH1D*) jeuReco[s][k]->Clone(Form("h_jeuReco_%d_%s", k, sysTag[s])); r->SetDirectory(nullptr); savedVar.push_back(r);
     }
-    Source S; S.name = "JEU"; S.label = jeuPPCorr ? "jet energy scale (pp-PbPb corr.)" : "jet energy scale (pp-PbPb uncorr.)"; S.corr = true; S.ppUncorr = !jeuPPCorr;
+    Source S; S.name = "JEU"; S.label = jeuPPCorrEff ? "jet energy scale (pp-PbPb corr.)" : "jet energy scale (pp-PbPb uncorr.)"; S.corr = true; S.ppUncorr = !jeuPPCorrEff;
     for(int ax = 0; ax < NAx; ax++)
       for(int k = 1; k <= 2; k++) S.d[ax].push_back(shifts(g[k].data(), g[0].data(), ax));
     // the signed shifts per variation, for the correlated b / inclusive JEU of bJetsPerZSys_PF_PbPb.C
@@ -1196,18 +1280,25 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
         delete w[0]; w[0] = nullptr; vars.push_back(w);
       }
     }
+    if(modeMB && fakeNCOn()){
+      for(int fv : {+1, -1}){
+        Opts l; l.fakeNCvar = fv;
+        std::vector<TH1D*> w = runAll(l, fv > 0 ? "fakeNCUp" : "fakeNCDn");
+        delete w[0]; w[0] = nullptr; vars.push_back(w);
+      }
+    }
     if(modeMB && !fakeGeoOnlyMode){ Opts n; n.fakeAlt = 2; std::vector<TH1D*> w = runAll(n, "fakeNone"); delete w[0]; w[0] = nullptr; vars.push_back(w); }
     if(!vars.empty()) srcs.push_back(corrSource("fakeJets", "fake-jet subtraction", vars));   // none: forest CS, no leakage (2026-11-05)
   }
 
-  // stitching windows
-  {
+  // stitching windows: off since 2026-12-07 (user), BJET_SYS_STITCHWIN=1 restores (purityVariant.h)
+  if(stitchWindowSourceOn()){
     Opts a, b, c; a.mbLo = 140.; a.mbHi = 180.; b.mbHi = 190.; c.j100Lo = 220.;
     srcs.push_back(corrSource("stitchWindow", "stitching windows", {runAll(a, "stA"), runAll(b, "stB"), runAll(c, "stC")}));
   }
 
-  // stitching normalisation statistics (uncorr)
-  {
+  // stitching normalisation statistics (uncorr): off since 2026-12-07 (user), BJET_SYS_STITCHNORMSTAT=1 restores (purityVariant.h)
+  if(stitchNormStatSourceOn()){
     Source S; S.name = "stitchNormStat"; S.label = "stitch normalisation stat."; S.corr = false;
     for(int ax = 0; ax < NAx; ax++) S.u[ax].assign(NS, std::vector<double>(axes[ax].n, 0.));
     for(int s = 0; s < NS; s++){
@@ -1445,7 +1536,7 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
         TLegend *lg = makeLegend(0.17, 0.74, 0.70, 0.88, 0.042);
         lg->AddEntry(v, "stat.", "pe");
         TBox *lb = new TBox(); lb->SetFillColorAlpha(col, 0.30); lb->SetLineColor(col);
-        lg->AddEntry(lb, jeuPPCorr ? "total syst. (JEU pp-PbPb corr.)" : "total syst. (JEU pp-PbPb uncorr.)", "f"); lg->Draw();
+        lg->AddEntry(lb, jeuPPCorrEff ? "total syst. (JEU pp-PbPb corr.)" : "total syst. (JEU pp-PbPb uncorr.)", "f"); lg->Draw();
       }
     }
     savePdfTight(cv, Form("%s/%s%s.pdf", figDir.Data(), file, sfx.Data()));
@@ -1506,7 +1597,7 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
   { TVectorD nzv(NS); for(int s = 0; s < NS; s++) nzv[s] = NZ(s, nomO); nzv.Write("NZ"); }
   TNamed("info", Form("PF inclusive jets per Z systematics, PbPb calo-matched PF / pp plain PF; JEU pp-PbPb %s; nominal N_iter pp/C1-C4 = %d/%d/%d/%d/%d (closure min MSE); "
                       "%d response toys; JER %s; fake nominal %s, variation %s; JEU %s; see the macro header.",
-                      jeuPPCorr ? "correlated" : "uncorrelated", nIterNom[0], nIterNom[1], nIterNom[2], nIterNom[3], nIterNom[4], nToys, jerSmear::tagText(),
+                      jeuPPCorrEff ? "correlated" : "uncorrelated", nIterNom[0], nIterNom[1], nIterNom[2], nIterNom[3], nIterNom[4], nToys, jerSmear::tagText(),
                       gSystem->BaseName(fFakeNom.Data()), useFakeAlt ? gSystem->BaseName(fFakeAlt.Data()) : "none", !flattenSources ? "NOT flattened, no source (MinBias only)" : noFlattenJEU ? "NOT flattened (bin by bin)" : "flattened if no pT trend")).Write();
   fo->Close();
   if(saveVariations){

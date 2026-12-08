@@ -44,12 +44,13 @@ inline SysStyle sysStyle(const char *key)
     {"JER",               "#009E73", "JER",                                   11},  // medium dashes (registered below): style 9 read as solid in a legend swatch
     // b purity (purity figure: own sources; b-jet chain: propagated groups)
     {"bGS",               "#E69F00", "g#rightarrowb#bar{b} fraction",         1},
-    {"cMult",             "#56B4E9", "c fraction",                            1},
+    {"cMult",             "#56B4E9", "c / light fraction",                    1},   // c yield (4-category fit) or light yield (surface fit, nominal since 2026-11-22) x 0.8-1.2
     {"fitRangeHigh",      "#CC79A7", "fit range",                             1},
     {"tplStat",           "#000000", "MC #varepsilon_{b} stat.",              3},
     {"fakeMuJet",         "#D55E00", "uncorr. #mu-jet pairs",                 1},
+    {"fitBias",           "#000000", "fit closure bias",                      1},   // TVirtualFitter chi2 toy-closure bias (2026-11-30)
     {"bPurity_bGS",       "#E69F00", "purity: g#rightarrowb#bar{b}",          1},
-    {"bPurity_cMult",     "#56B4E9", "purity: c fraction",                    1},
+    {"bPurity_cMult",     "#56B4E9", "purity: c / light",                     1},
     {"bPurity",           "#CC79A7", "purity: other",                         1},
     {"bTagWP",            "#CC79A7", "b-tag working point",                   10},
     // unfolding
@@ -82,12 +83,16 @@ inline SysStyle sysStyle(const char *key)
 // position of a source in the reporting order (unknown keys last)
 inline int sysRank(const char *key)
 {
-  static const char *order[] = {"JEU", "JER", "bGS", "cMult", "fitRangeHigh", "tplStat", "fakeMuJet", "bPurity_bGS", "bPurity_cMult", "bPurity", "bTagWP",
+  static const char *order[] = {"JEU", "JER", "bGS", "cMult", "fitRangeHigh", "tplStat", "fakeMuJet", "fitBias", "bPurity_bGS", "bPurity_cMult", "bPurity", "bTagWP",
     "iterations", "unfoldingBias", "responseStat", "prior", "belowFloorWeight", "recoFloor", "incl_recoFloor", "muonEff", "muonTagFreq",
     "fakeJets", "incl_fakeJets", "stitchWindow", "incl_stitchWindow", "stitchNormStat", "incl_stitchNormStat", "NZstat", "zBkg", "massWindow", "pubZYield", "pubZAcc"};
   for(int i = 0; i < (int)(sizeof(order)/sizeof(order[0])); i++) if(TString(order[i]) == key) return i;
   return 1000;
 }
+
+// sysRowYMaxFloor (2026-11-17, user: inclusive and b jets per Z "on the same y scale"): when > 0 the y range of the next
+// drawSysRow is at least this (a caller sets it to the larger of two rows' own ranges and resets it to 0 after)
+double sysRowYMaxFloor = 0.;
 
 struct SysPanel { TString name; TH1 *tot = nullptr; TH1 *src[SYS_NMAX] = {nullptr}; };
 
@@ -146,6 +151,8 @@ inline void drawSysRow(int nP, SysPanel *P, int nSrc, const char *const *keys, c
     if(y < 0.97*yMax){ yMax = y; legPanel = pan; legN = ns; }
   }
   yMax = yMax > 20. ? 5.*ceil(yMax/5.) : (yMax > 8. ? 2.*ceil(yMax/2.) : ceil(yMax));
+  printf("drawSysRow %s: y max %g%s\n", what, std::max(yMax, sysRowYMaxFloor), sysRowYMaxFloor > yMax ? " (floor)" : "");
+  yMax = std::max(yMax, sysRowYMaxFloor);
 
   for(int ix = 0; ix < nP; ix++){
     g.at(ix, 0)->cd();

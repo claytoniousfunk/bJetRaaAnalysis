@@ -1,0 +1,15 @@
+# PF jet trigger thresholds from deriveTriggerThresholds_PFJets.C
+# criterion: flat within 2 sigma of 0.98 of the plateau, upward
+# pp values are RELATIVE; PbPb absolute vs the calo-matched MinBias scan
+# system class trigger reference threshold plateau
+pp inclusive Jet80 Jet60 115 0.998898
+pp inclusive Jet100 Jet80 140 0.999701
+PbPb 0to10pct Jet80 MinBias 140 0.447312
+PbPb 0to10pct Jet100 MinBias 155 0.959716
+PbPb 0to10pct Jet100 Jet80 150 0.995000
+PbPb 10to30pct Jet80 MinBias 145 0.444033
+PbPb 10to30pct Jet100 MinBias 155 0.975490
+PbPb 10to30pct Jet100 Jet80 130 0.994681
+PbPb 30to50pct Jet100 MinBias 140 0.947368
+PbPb 30to50pct Jet100 Jet80 120 0.954545
+PbPb 50to80pct Jet100 MinBias 140 0.971429

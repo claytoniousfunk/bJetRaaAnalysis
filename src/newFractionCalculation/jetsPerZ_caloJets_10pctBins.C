@@ -51,7 +51,9 @@
 // subtraction (the estimate is FastJet on PF candidates, with no calo
 // equivalent). Stated on every figure.
 //
-// Usage: root -l -b -q 'jetsPerZ_caloJets_10pctBins.C'
+// Usage: root -l -b -q 'jetsPerZ_caloJets_10pctBins.C'              // 10% classes
+//        root -l -b -q 'jetsPerZ_caloJets_10pctBins.C(true)'          // 4 nominal classes
+//        root -l -b -q 'jetsPerZ_caloJets_10pctBins.C(false,true)'    // 10% + MinBias, from 50 GeV
 // Run from: src/newFractionCalculation/
 
 #include "../../headers/functions/triggerStitch.h"
@@ -69,7 +71,7 @@
 
 const char *repo = "/home/clayton/Analysis/code/bJetRaaAnalysis";
 
-const char *f_MB_path   = "rootFiles/scanningOuput/PbPb/PbPb_MinBias_Part1_caloJets_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-19_ultraFineCentBins.root";
+const char *f_MB_path   = "rootFiles/scanningOuput/PbPb/PbPb_MinBias_Part1_caloJets_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-29_ultraFineCentBins.root";
 const char *f_j80_path  = "rootFiles/scanningOuput/PbPb/PbPb_HardProbes_caloJets_manualJEC_Jet80HLT_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-19_ultraFineCentBins.root";
 const char *f_j100_path = "rootFiles/scanningOuput/PbPb/PbPb_HardProbes_caloJets_manualJEC_Jet100HLT_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-20_ultraFineCentBins.root";
 
@@ -80,14 +82,15 @@ const long  minZPerClass   = 400;   // below this a 10% N_Z is too noisy to use
 // ---- pp side ---------------------------------------------------------------
 // Both manual-JEC: the forest applies the AK4PF payload to calo jets, so a
 // forest-JEC pp file mixed with manual-JEC PbPb would shift the ratio by ~20%.
-// There is no manual-JEC pp Jet100 scan yet, so pp is MinBias + Jet80 only and
-// its reach is whatever Jet80 statistics allow -- the ratio is reported only
-// where the pp spectrum still has entries.
-const char *f_pp_MB_path  = "rootFiles/scanningOuput/pp/pp_MinBias_caloJets_manualJEC_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-23.root";
-const char *f_pp_j80_path = "rootFiles/scanningOuput/pp/pp_HighEGJet_caloJets_manualJEC_Jet80HLT_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-2.root";
+// The 2026-09-25 manual-JEC pp HighEGJet scans include Jet100, so pp is stitched
+// Jet80 + Jet100 exactly like PbPb and both sides end in Jet100 trigger units.
+const char *f_pp_MB_path   = "rootFiles/scanningOuput/pp/pp_MinBias_caloJets_manualJEC_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-29.root";
+const char *f_pp_j80_path  = "rootFiles/scanningOuput/pp/pp_HighEGJet_caloJets_manualJEC_Jet80HLT_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-25.root";
+const char *f_pp_j100_path = "rootFiles/scanningOuput/pp/pp_HighEGJet_caloJets_manualJEC_Jet100HLT_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-25.root";
 // N_Z only, so the JEC of this file is irrelevant -- the dimuon mass does not
-// depend on the jet calibration.
-const char *f_pp_mu_path  = "rootFiles/scanningOuput/pp/pp_SingleMuon_caloJets_mu12_pTmu-15to999_tight_deltaR-40_jetTrkMaxFilter_WDecayFilter_2026-9-15.root";
+// depend on the jet calibration. The mu12TriggerEfficiencyCorrection flag only
+// reweights muon-tagged jets; the Z pair weight is applied in every pp scan.
+const char *f_pp_mu_path   = "rootFiles/scanningOuput/pp/pp_SingleMuon_caloJets_manualJEC_mu12_pTmu-15to999_tight_deltaR-40_mu12TriggerEfficiencyCorrection_jetTrkMaxFilter_WDecayFilter_2026-9-26.root";
 
 // Drop MinBias from BOTH stitches and use the triggered samples only, the same
 // convention as jetsPerZ_caloJets_stitched_trigOnly_overlay.pdf in the
@@ -105,11 +108,21 @@ const char *f_pp_mu_path  = "rootFiles/scanningOuput/pp/pp_SingleMuon_caloJets_m
 //
 // MinBias is still USED, but only to derive the Jet80 thresholds absolutely --
 // that is a turn-on shape, not a normalisation, so it is unaffected.
-const bool useMinBias = false;
-
-// Use the PbPb Jet100 sample as well.
 //
-// MUST be false while the pp side has no manual-JEC Jet100 scan. The PbPb
+// Run-time switch: the second argument of the entry point turns MinBias back on
+// and writes to a separate *_withMinBias.root, so the trigger-only outputs that
+// other macros read are untouched. Use the MinBias variant for SHAPES (spectra
+// normalized among themselves); its PbPb/pp ratio carries the mismatched
+// MinBias normalization described above. The 65-75 GeV turn-on was a property
+// of the 2026-09-19 MinBias scan; the 2026-09-29 scan used here is populated
+// smoothly from 40 GeV.
+static bool useMinBias = false;
+const double mbFloor = 50.;   // MinBias reporting floor when useMinBias
+
+// Use the Jet100 sample as well, in BOTH systems.
+//
+// History: before the 2026-09-25 manual-JEC pp Jet100 scan this had to be
+// false, because only PbPb had Jet100. The PbPb
 // stitch puts everything in Jet100 trigger units by scaling its Jet80 piece by
 // k(80->100) = 2.138; pp, having only Jet80, stays in Jet80 units. The ratio of
 // two spectra in different trigger units carries that factor and is not a
@@ -121,8 +134,10 @@ const bool useMinBias = false;
 // sample with the SAME pp sample; that needs a pp Jet100 scan, which exists
 // only in the forest-JEC generation.
 //
-// With this false both sides are Jet80/Jet80 throughout, which is like-for-like
-// at the cost of reach.
+// With the pp Jet100 scan in hand, pp is now stitched Jet80 + Jet100 with its
+// own k(80->100) from the same common window, so both sides are in Jet100 units
+// and the PbPb/pp ratio carries no trigger factor. With this false both sides
+// are Jet80/Jet80 throughout, which is like-for-like at the cost of reach.
 const bool useJet100 = true;
 
 // Put the output on the PF chain's fixed axis instead of deriving per-class
@@ -167,6 +182,7 @@ static const double *g_muEff = muEff10;
 const char *outDir  = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/JetsPerZ";
 const char *outFile10     = "./rootFiles/JetsPerZ/jetsPerZ_caloJets_10pctBins.root";
 const char *outFileCoarse = "./rootFiles/JetsPerZ/jetsPerZ_caloJets_coarseBins.root";
+const char *outFile10_MB     = "./rootFiles/JetsPerZ/jetsPerZ_caloJets_10pctBins_withMinBias.root";
 static const char *outFile = outFile10;
 
 // ------------------------------------------------------------- parameters ---
@@ -239,7 +255,7 @@ static void setClassMap(bool coarse)
     g_nCls = NCls;
     for(int k = 0; k < g_nCls; k++){
       g_lo[k] = 2*k + 1; g_hi[k] = 2*k + 2;
-      g_label[k] = g_label[k]; g_tag[k] = g_tag[k];
+      g_label[k] = clsLabel[k]; g_tag[k] = clsTag[k];
     }
   }
 }
@@ -338,11 +354,22 @@ static double turnOnThreshold(TH1D *num, TH1D *den, double pLo, double pHi,
 // coarse = true -> the four nominal classes (0-10, 10-30, 30-50, 50-80), built
 // from the SAME ultra-fine manual-JEC scans, so it is directly comparable to a
 // PF result in those classes. coarse = false -> the nine 10% classes.
-void jetsPerZ_caloJets_10pctBins(bool coarse = false)
+void jetsPerZ_caloJets_10pctBins(bool coarse = false, bool withMinBias = false)
 {
   setClassMap(coarse);
   g_muEff = coarse ? muEffCoarse : muEff10;
-  outFile = coarse ? outFileCoarse : outFile10;
+  useMinBias = withMinBias;
+  // The MinBias -> Jet80 factor is MinBias per event against Jet80 raw counts,
+  // so it scales with the class WIDTH (measured: 5.5e8 / 1.1e9 / 1.2e9 / 1.9e9
+  // for 0-10 / 10-30 / 30-50 / 50-80%). commonK averages one factor over the
+  // classes, which is only valid when they are equally wide. Run the 10%
+  // classes and sum the stitched spectra into nominal classes instead.
+  if(coarse && withMinBias){
+    printf("ERROR: coarse + MinBias is not supported (unequal class widths); "
+           "run (false,true) and sum the 10%% stitched spectra\n");
+    return;
+  }
+  outFile = withMinBias ? outFile10_MB : (coarse ? outFileCoarse : outFile10);
   initPlotStyle();
   gSystem->mkdir(outDir, kTRUE);
   gSystem->mkdir("./rootFiles/JetsPerZ", kTRUE);
@@ -361,6 +388,7 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
       {"PbPb Jet100",     f_j100_path,    true },
       {"pp   MinBias",    f_pp_MB_path,   true },
       {"pp   Jet80",      f_pp_j80_path,  true },
+      {"pp   Jet100",     f_pp_j100_path, true },
       {"pp   SingleMuon", f_pp_mu_path,   false},
     };
     printf("\n  input audit (spectra must be manualJEC; N_Z files exempt)\n");
@@ -479,11 +507,11 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
   for(int k = 0; k < g_nCls; k++){
     std::vector<StitchSample> s;
     if(useMinBias){
-      s = { {"MinBias", ptFloor,   spMB[k],  kMBto80},
+      s = { {"MinBias", mbFloor,   spMB[k],  kMBto80},
             {"Jet80",   thr80[k],  sp80[k],  k80to100},
             {"Jet100",  thr100[k], sp100[k], 0.} };
       printf("  %s: MinBias %.0f-%.0f, Jet80 %.0f-%.0f, Jet100 %.0f-%.0f\n", g_label[k],
-             ptFloor, thr80[k], thr80[k], thr100[k], thr100[k], ptCeiling);
+             mbFloor, thr80[k], thr80[k], thr100[k], thr100[k], ptCeiling);
     }
     else if(useJet100){
       s = { {"Jet80",  thr80[k],  sp80[k],  k80to100},
@@ -498,7 +526,7 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
              g_label[k], thr80[k], ptCeiling);
     }
     stitched[k] = stitchTriggerSamples(s, Form("stitched_%s", g_tag[k]),
-                                       useMinBias ? 50. : thr80[k], ptCeiling, true);
+                                       useMinBias ? mbFloor : thr80[k], ptCeiling, true);
     if(!stitched[k]){ printf("ERROR: stitch failed in %s\n", g_label[k]); return; }
   }
 
@@ -510,7 +538,7 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
     // With MinBias dropped the spectrum starts at the class's own Jet80
     // threshold, so binning from ptFloor would put empty bins at the bottom.
     const double floorK = useMinBias
-      ? ptFloor
+      ? mbFloor
       : TMath::Max(TMath::Max(ptFloor, thr80[k]), ppThr80);
     std::vector<double> e;
     if(useFixedAxis){
@@ -574,20 +602,23 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
   double nZ_pp = 0.;
   {
     TFile *fppMB = TFile::Open(Form("%s/%s", repo, f_pp_MB_path));
-    TFile *fpp80 = TFile::Open(Form("%s/%s", repo, f_pp_j80_path));
-    TFile *fppMu = TFile::Open(Form("%s/%s", repo, f_pp_mu_path));
+    TFile *fpp80  = TFile::Open(Form("%s/%s", repo, f_pp_j80_path));
+    TFile *fpp100 = TFile::Open(Form("%s/%s", repo, f_pp_j100_path));
+    TFile *fppMu  = TFile::Open(Form("%s/%s", repo, f_pp_mu_path));
     if(!fppMB || fppMB->IsZombie() || !fpp80 || fpp80->IsZombie() ||
-       !fppMu || fppMu->IsZombie()){
+       !fpp100 || fpp100->IsZombie() || !fppMu || fppMu->IsZombie()){
       printf("    pp inputs missing -- PbPb/pp ratio skipped\n");
     }
     else{
       TH1D *hMB = (TH1D*) fppMB->Get("h_inclRecoJetPt");
-      TH1D *h80 = (TH1D*) fpp80->Get("h_inclRecoJetPt");
-      TH1D *hMu = (TH1D*) fppMu->Get("h_dimuonMass");
-      if(!hMB || !h80 || !hMu) printf("    a pp histogram is missing -- ratio skipped\n");
+      TH1D *h80  = (TH1D*) fpp80 ->Get("h_inclRecoJetPt");
+      TH1D *h100 = (TH1D*) fpp100->Get("h_inclRecoJetPt");
+      TH1D *hMu  = (TH1D*) fppMu ->Get("h_dimuonMass");
+      if(!hMB || !h80 || !h100 || !hMu) printf("    a pp histogram is missing -- ratio skipped\n");
       else{
-        hMB = (TH1D*) hMB->Clone("ppMB"); hMB->SetDirectory(nullptr);
-        h80 = (TH1D*) h80->Clone("pp80"); h80->SetDirectory(nullptr);
+        hMB  = (TH1D*) hMB ->Clone("ppMB");  hMB ->SetDirectory(nullptr);
+        h80  = (TH1D*) h80 ->Clone("pp80");  h80 ->SetDirectory(nullptr);
+        h100 = (TH1D*) h100->Clone("pp100"); h100->SetDirectory(nullptr);
         nZ_pp = hMu->Integral(hMu->FindBin(Z_lo + 0.01), hMu->FindBin(Z_hi - 0.01));
 
         // pp has no centrality, so one threshold and one normalisation serve
@@ -610,25 +641,51 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
         // and 99.9% by 150-200. 120 GeV is the first edge at or above 97%.
         printf("    pp Jet80 threshold %.0f GeV (measured turn-on; see comment)\n", ppThr80);
 
+        // pp is stitched exactly as PbPb is: the same samples (MinBias when
+        // useMinBias, Jet80, Jet100 when useJet100), the same common windows
+        // (MinBias -> Jet80 in [kWinMB_lo,kWinMB_hi], Jet80 -> Jet100 in
+        // [kWin80_lo,kWin80_hi]), the same Jet100 bootstrap criterion, and the
+        // same reporting floor. Only the Jet80 threshold differs (see above).
+        const double eps = 0.01;
+        double ppThr100 = -1., k80to100pp = 0.;
+        if(useJet100){
+          TH1D *d80  = (TH1D*) fpp80->Get("h_leadJetPt_jet80");
+          TH1D *n100 = (TH1D*) fpp80->Get("h_leadJetPt_jet80_and_jet100");
+          if(!d80 || !n100){ printf("    pp Jet100 turn-on histograms missing\n"); return; }
+          double pl;
+          ppThr100 = turnOnThreshold(n100, d80, platLo_boot, platHi_boot, pl, "pp Jet100/Jet80", true);
+          if(ppThr100 <= ppThr80){ printf("ERROR: pp Jet100 threshold %.0f <= Jet80 %.0f\n", ppThr100, ppThr80); return; }
+          double nl = h80 ->Integral(h80 ->FindBin(kWin80_lo + eps), h80 ->FindBin(kWin80_hi - eps));
+          double nh = h100->Integral(h100->FindBin(kWin80_lo + eps), h100->FindBin(kWin80_hi - eps));
+          if(nl <= 0. || nh <= 0.){ printf("ERROR: pp Jet80->Jet100 window empty\n"); return; }
+          k80to100pp = nh/nl;
+          printf("    pp Jet80 -> Jet100 in [%.0f,%.0f]: k = %.4g +- %.2g\n",
+                 kWin80_lo, kWin80_hi, k80to100pp, k80to100pp*sqrt(1./nl + 1./nh));
+        }
+
         std::vector<StitchSample> s;
         if(useMinBias){
-          const double eps = 0.01;
+          // MinBias is scaled to Jet80 in the same window as PbPb, so it is
+          // expressed in Jet80 units and then carried into Jet100 units with
+          // the Jet80 piece -- the same chain stitchTriggerSamples applies to
+          // PbPb (its normFactor is to the NEXT sample only)
           double nl = hMB->Integral(hMB->FindBin(kWinMB_lo + eps), hMB->FindBin(kWinMB_hi - eps));
           double nh = h80->Integral(h80->FindBin(kWinMB_lo + eps), h80->FindBin(kWinMB_hi - eps));
           double kpp = (nl > 0.) ? nh/nl : -1.;
-          printf("    pp MinBias -> Jet80 in [%.0f,%.0f]: k = %.4g\n", kWinMB_lo, kWinMB_hi, kpp);
-          s = { {"MinBias", ptFloor, hMB, kpp}, {"Jet80", ppThr80, h80, 0.} };
-          ppStitch = stitchTriggerSamples(s, "ppStitch", 50., ptCeiling, true);
-          printf("    pp: N_Z = %.0f, MinBias 50-%.0f, Jet80 %.0f-%.0f\n",
-                 nZ_pp, ppThr80, ppThr80, ptCeiling);
+          if(kpp <= 0.){ printf("ERROR: pp MinBias->Jet80 window empty\n"); return; }
+          printf("    pp MinBias -> Jet80 in [%.0f,%.0f]: k = %.4g +- %.2g\n",
+                 kWinMB_lo, kWinMB_hi, kpp, kpp*sqrt(1./nl + 1./nh));
+          s.push_back({"MinBias", mbFloor, hMB, kpp});
         }
-        else{
-          s = { {"Jet80", ppThr80, h80, 0.} };
-          ppStitch = stitchTriggerSamples(s, "ppStitch", ppThr80, ptCeiling, true);
-          printf("    pp: N_Z = %.0f, Jet80 %.0f-%.0f  (MinBias dropped)\n",
-                 nZ_pp, ppThr80, ptCeiling);
-        }
-        ppFloorPt = ppThr80;
+        s.push_back({"Jet80", ppThr80, h80, useJet100 ? k80to100pp : 0.});
+        if(useJet100) s.push_back({"Jet100", ppThr100, h100, 0.});
+        const double ppLo = useMinBias ? mbFloor : ppThr80;
+        ppStitch = stitchTriggerSamples(s, "ppStitch", ppLo, ptCeiling, true);
+        printf("    pp: N_Z = %.0f,", nZ_pp);
+        if(useMinBias) printf(" MinBias %.0f-%.0f,", mbFloor, ppThr80);
+        if(useJet100)  printf(" Jet80 %.0f-%.0f, Jet100 %.0f-%.0f\n", ppThr80, ppThr100, ppThr100, ptCeiling);
+        else           printf(" Jet80 %.0f-%.0f\n", ppThr80, ptCeiling);
+        ppFloorPt = ppLo;
       }
     }
   }
@@ -669,8 +726,7 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
 
     printf("    %-7s (N_Z = %.0f):", g_label[k], nZ[k]);
     for(int b = 1; b <= ratio[k]->GetNbinsX(); b++){
-      // pp runs out before PbPb does: it has no Jet100 scan, so report only
-      // bins where the pp reference still has entries
+      // report only bins where the pp reference has entries
       if(jpzPP[k]->GetBinContent(b) <= 0.){ ratio[k]->SetBinContent(b, 0.); ratio[k]->SetBinError(b, 0.); continue; }
       printf("  %.0f-%.0f: %.3f", ratio[k]->GetBinLowEdge(b),
              ratio[k]->GetBinLowEdge(b+1), ratio[k]->GetBinContent(b));
@@ -690,6 +746,13 @@ void jetsPerZ_caloJets_10pctBins(bool coarse = false)
   TH1D *hThr = new TH1D("thresholds", "Jet80 and Jet100 thresholds;class;GeV", NCls, 0, NCls);
   for(int k = 0; k < g_nCls; k++){ hThr->SetBinContent(k+1, thr80[k]); hThr->GetXaxis()->SetBinLabel(k+1, g_label[k]); }
   hThr->Write();
+  // N_Z per class, so plotters need not hard-code it
+  TH1D *hNZ = new TH1D("nZ", "raw N_{Z} (75-105 GeV) per class;class;N_{Z}", NCls, 0, NCls);
+  for(int k = 0; k < g_nCls; k++){ hNZ->SetBinContent(k+1, nZ[k]); hNZ->GetXaxis()->SetBinLabel(k+1, g_label[k]); }
+  hNZ->Write();
+  // pp stitched counts on the 5 GeV grid, for shape comparisons against the
+  // PbPb stitched_fine_* (its own trigger units: Jet80 with MinBias, Jet100 without)
+  if(ppStitch) ppStitch->Write("stitched_fine_pp");
   out->Close();
 
   // ---------------------------------------------------------------- figure ---

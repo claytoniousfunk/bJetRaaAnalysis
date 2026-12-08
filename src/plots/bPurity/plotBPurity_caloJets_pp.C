@@ -9,14 +9,17 @@
 // which keeps only ~35-45% of true b jets as b and has no gluon-splitting
 // (bGS) label, so their b template was narrower than the light one at high pT.
 //
-// Three fit configurations, all RooFit binned likelihood over 0-5 GeV on the
-// 0.1 GeV histogram binning, c folded into light at its MC-truth fraction as in
-// templateFitter():
+// Three fit configurations, all RooFit binned likelihood on the 0.1 GeV
+// histogram binning from 0 GeV up to where the light+c template dies out
+// (lightTailEdge(), its 0.98 quantile, as in PbPb), with the purity converted
+// back to all jets in 0-5 GeV (purityFull). c is folded into light at its
+// MC-truth fraction as in templateFitter():
 //   2tpl_naturalGS   b (+bGS at PYTHIA's own share) vs light+c
 //   2tpl_GSplus0p175 as above with the bGS share raised by 0.175 ABSOLUTE,
 //                    which is what bGS_multiplier = 1.175 does in
 //                    calculateBJetsPerZ.cc
-//   3tpl_freeGS      b (flavour creation), bGS and light+c, both b fractions
+//   3tpl_limitGS     b (flavour creation), bGS and light+c, the bGS share of b limited to
+//                    [1.0, 1.3] x PYTHIA (gsShareLimitLo/Hi, 2026-10-09; 3tpl_freeGS when Hi = 0), both b fractions
 //                    free; purity = their sum
 //
 // Outputs (PDF) in figures/bPurity/caloJets_pp/:
@@ -30,7 +33,13 @@
 // The calo data histogram is empty below 70 GeV and 70-80 looks like a turn-on,
 // so the windows start at 70 and the first point should be read with care.
 //
+// axisSigma: jet-axis smearing of the templates (eta and phi), default the
+// chain's axisSigmaNominal (measured from the pp muon-jet DeltaR in
+// plotAxisSmearTune_caloJets_pp.C); -1 unsmeared. Any value other than the
+// nominal writes to <outDir>/axisSmear_sigma<s>/.
+//
 // Usage: root -l -b -q plotBPurity_caloJets_pp.C
+//        root -l -b -q 'plotBPurity_caloJets_pp.C(-1)'      unsmeared templates
 // Run from: src/plots/bPurity/
 
 #include "TFile.h"
@@ -39,6 +48,7 @@
 #include "TCanvas.h"
 #include "TGraphErrors.h"
 #include "TLatex.h"
+#include "TLine.h"
 #include "TSystem.h"
 #include "TColor.h"
 #include "TGaxis.h"
@@ -50,93 +60,76 @@
 #include "RooMsgService.h"
 #include "../../../headers/plotting/plotStyle.h"
 #include "../../../headers/plotting/ratioPanel.h"
+#include "../../../headers/plotting/ptRelFitPanel.h"
 #include "../../../headers/functions/divideByBinwidth.h"
 #include "../../../headers/functions/caloJetBPurityFit_pp.h"
 
-const char *outDir = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/bPurity/caloJets_pp";
+// set from the jet collection in the macro: figures/bPurity/<coll>_pp and
+// rootFiles/bPurityResults/bPurity_<coll>_pp.root (nominal axis smearing only)
+TString outDirColl, outRootColl;
 
-
-// fixed colours per component, so every fit figure reads the same way
-const char *hexB    = "#D55E00";   // b (total, or flavour creation in 3tpl)
-const char *hexBGS  = "#E69F00";   // gluon-splitting b (3tpl only)
-const char *hexL    = "#0072B2";   // light + c
-const char *hexFit  = "#009E73";   // total fit
 
 // display copy: shared ptRel binning, converted to a density
 TH1D* forDisplay(TH1D *h05, const char *name)
 {
-  TH1D *r = rebinTo(h05, nEdge_ptRel_0to5, edge_ptRel_0to5, name);
+  TH1D *r = rebinFit05(h05, name);
   divideByBinwidth(r);
   return r;
 }
 
+TString axisLabel = "";   // set when the templates are axis-smeared
+
+// one fit figure, drawn by the shared panel so pp and PbPb look the same
+// (headers/plotting/ptRelFitPanel.h); configLabel, pur and epur go to the
+// printout and the summary figures, not onto the panel
 void drawFit(TH1D *data05, const FitRes &fr, bool threeTpl, double lo, double hi,
-             const char *configLabel, const TString &pdf)
+             const char *configLabel, const TString &pdf, double hiFit, double pur, double epur)
 {
   TH1D *hD = forDisplay(data05, Form("dD%d", uidP++));
   TH1D *hB = forDisplay(fr.compB, Form("dB%d", uidP++));
-  TH1D *hG = threeTpl ? forDisplay(fr.compBGS, Form("dG%d", uidP++)) : nullptr;
+  // b / c / light nominal model (fitCLSeparate): the middle component is c
+  const bool cl = !threeTpl && fr.compBGS;
+  TH1D *hG = (threeTpl || cl) ? forDisplay(fr.compBGS, Form("dG%d", uidP++)) : nullptr;
   TH1D *hL = forDisplay(fr.compL, Form("dL%d", uidP++));
   TH1D *hT = forDisplay(fr.total, Form("dT%d", uidP++));
-  // the fit total is a fixed reference here: only the data error goes on the ratio
-  TH1D *hR = makeRatio(hD, hT, Form("dR%d", uidP++), RatioErr::kNumerator);
-
-  styleH(hD, hexData, markFilledCircle, 1.0);
-  styleLine(hB, hexB, 3); styleLine(hL, hexL, 3); styleLine(hT, hexFit, 3);
-  hT->SetLineStyle(1); hB->SetLineStyle(2); hL->SetLineStyle(2);
-  if(hG){ styleLine(hG, hexBGS, 3); hG->SetLineStyle(3); }
-  styleH(hR, hexData, markFilledCircle, 1.0);
-
-  TCanvas *c = new TCanvas(Form("c%d", uidP++), "", 700, 800);
-  TPad *pTop, *pBot; splitPads(pTop, pBot);
-  pTop->cd();
-  double ymax = TMath::Max(hD->GetMaximum(), hT->GetMaximum());
-  hD->SetMinimum(0.); hD->SetMaximum(1.45*ymax);
-  hD->SetTitle("");
-  hD->GetXaxis()->SetLabelSize(0);
-  hD->GetYaxis()->SetTitle("d#it{N}/d#it{p}_{T}^{rel} [GeV^{-1}]");
-  hD->GetYaxis()->SetTitleSize(0.055); hD->GetYaxis()->SetTitleOffset(1.45);
-  hD->GetYaxis()->SetLabelSize(0.045);
-  hD->Draw("E");
-  hL->Draw("HIST same"); hB->Draw("HIST same"); if(hG) hG->Draw("HIST same");
-  hT->Draw("HIST same"); hD->Draw("E same");
-
-  TLegend *leg = makeLegend(0.55, threeTpl ? 0.56 : 0.62, 0.93, 0.89, 0.042);
-  leg->AddEntry(hD, "data", "lp");
-  leg->AddEntry(hT, "fit", "l");
+  std::vector<PtRelComponent> comps;
   if(threeTpl){
-    leg->AddEntry(hB,  Form("b, flavor creation (%.2f)", fr.fb), "l");
-    leg->AddEntry(hG,  Form("b, gluon splitting (%.2f)", fr.fGS), "l");
-    leg->AddEntry(hL,  Form("light + c (%.2f)", 1. - fr.fb - fr.fGS), "l");
+    comps.push_back({hB, Form("b, flavor creation (%.2f)", fr.fb), hexPtRelB, 2});
+    comps.push_back({hG, Form("b, gluon splitting (%.2f)", fr.fGS), hexPtRelBGS, 3});
+    comps.push_back({hL, Form("light + c (%.2f)", 1. - fr.fb - fr.fGS), hexPtRelL, 2});
+  } else if(cl){
+    comps.push_back({hB, Form("b (%.3f #pm %.3f)", fr.fb, fr.efb), hexPtRelB, 2});
+    comps.push_back({hG, Form("c (%.3f #pm %.3f)", fr.fGS, fr.efGS), hexPtRelBGS, 3});
+    comps.push_back({hL, Form("light (%.3f)", 1. - fr.fb - fr.fGS), hexPtRelL, 2});
   } else {
-    leg->AddEntry(hB,  Form("b (%.3f #pm %.3f)", fr.fb, fr.efb), "l");
-    leg->AddEntry(hL,  Form("light + c (%.3f)", 1. - fr.fb), "l");
+    comps.push_back({hB, Form("b (%.3f #pm %.3f)", fr.fb, fr.efb), hexPtRelB, 2});
+    comps.push_back({hL, "light + c", hexPtRelL, 2});
   }
-  leg->Draw();
-
-  TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.044);
-  la.DrawLatex(0.21, 0.85, "pp 5.02 TeV, calo jets");
-  la.DrawLatex(0.21, 0.79, Form("%.0f < #it{p}_{T}^{jet} < %.0f GeV", lo, hi));
-  la.SetTextSize(0.038);
-  la.DrawLatex(0.21, 0.73, configLabel);
-  if(threeTpl) la.DrawLatex(0.21, 0.68, Form("b purity = %.3f", fr.fb + fr.fGS));
-  la.DrawLatex(0.21, threeTpl ? 0.63 : 0.68, Form("#chi^{2}/ndf = %.1f/%d", fr.chi2, fr.ndf));
-
-  pBot->cd();
-  styleRatioAxes(hR, "#it{p}_{T}^{rel} [GeV]", "data / fit");
-  hR->SetMinimum(0.5); hR->SetMaximum(1.5);
-  hR->Draw("E");
-  unityLine(fitLo, fitHi)->Draw();
-  hR->Draw("E same");
-
-  c->SaveAs(pdf);
-  delete c;
+  drawPtRelFitPanel(hD, hT, comps, Form("pp 5.02 TeV, %s", collLabel()), lo, hi, fr.chi2, fr.ndf, hiFit, pdf);
 }
 
-void plotBPurity_caloJets_pp()
+// coll: jet collection (caloJetBPurityFitCore.h setJetCollection; "" = BJET_JETCOLL
+// env or caloJets). axisSigma < -998: the collection's axisSigmaNominal.
+// clSplit (study, PFJets): the "natural" fit becomes 3 templates b / c / light
+// with the c share of non-b free (doFitCL), compared with the 2-template
+// b / light+c fit; figures go to <outDir>/bCLight_3tpl and NO results file is
+// written, so the chain's inputs are untouched. cMultSigma > 0 (with clSplit):
+// the c weight is constrained instead, a multiplier on PYTHIA's c weight with a
+// Gaussian of mean 1 and this width; folder bCLight_3tpl_cMultSigma<w>.
+void plotBPurity_caloJets_pp(const char *coll = "", double axisSigma = -999., bool clSplit = false, double cMultSigma = -1.)
 {
   initPlotStyle();
   RooMsgService::instance().setGlobalKillBelow(RooFit::WARNING);
+  setJetCollection(coll);
+  if(!dataPath[0] || !mcPath[0]){ printf("ERROR: the %s collection has no pp data / template scan yet\n", collTag()); return; }
+  if(axisSigma < -998.) axisSigma = axisSigmaNominal;
+  outDirColl  = Form("/home/clayton/Analysis/code/bJetRaaAnalysis/figures/bPurity/%s_pp", collTag());
+  outRootColl = Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/bPurityResults/bPurity_%s_pp.root", collTag());
+  TString outDirS = outDirColl;
+  if(axisSigma != axisSigmaNominal) outDirS += Form("/axisSmear_sigma%.4f", TMath::Max(axisSigma, 0.));
+  if(clSplit){ fitCLSeparatePF = true; outDirS += "/bCLight_3tpl"; if(cMultSigma > 0.) outDirS += Form("_cMultSigma%.2f", cMultSigma); }
+  if(axisSigma >= 0.) axisLabel = axisSigmaPerWindow && axisSigma == axisSigmaNominal ? TString("axis smear #sigma per window (#DeltaR tune)") : TString(Form("axis smear #sigma = %.4f", axisSigma));
+  const char *outDir = outDirS.Data();
   gSystem->mkdir(outDir, kTRUE);
 
   TFile *fD = TFile::Open(dataPath), *fM = TFile::Open(mcPath);
@@ -145,16 +138,17 @@ void plotBPurity_caloJets_pp()
   double x[NPt], ex[NPt];
   double p2n[NPt], e2n[NPt], p2g[NPt], e2g[NPt], p3[NPt], e3[NPt], truth[NPt];
   double gsFit[NPt], egsFit[NPt], gsNat[NPt];
+  double rcFit[NPt] = {0}, ercFit[NPt] = {0}, rcMC[NPt] = {0};   // clSplit: c share of non-b, fit and MC
   bool fitted[NPt];
 
   printf("\n%-9s %-15s %-15s %-15s %-8s | %-12s %-7s\n", "jet pT", "2tpl natGS", "2tpl GS+0.175",
-         "3tpl freeGS", "truth", "GS fit", "GS nat");
+         gsTplTag(), "truth", "GS fit", "GS nat");
   for(int i = 0; i < NPt; i++){
     double lo = ptEdges[i], hi = ptEdges[i+1];
     x[i] = 0.5*(lo + hi); ex[i] = 0.5*(hi - lo);
 
     TH1D *d05 = range05(projWin(fD, hName, lo, hi), Form("d05_%d", i));
-    Tpl t = buildTemplates(fM, lo, hi);
+    Tpl t = buildTemplates(fM, lo, hi, 1.0, 0, axisSigma);
     truth[i] = t.truthB; gsNat[i] = t.fGSnat;
     fitted[i] = fittable(d05);
     if(!fitted[i]){
@@ -166,29 +160,70 @@ void plotBPurity_caloJets_pp()
     TH1D *bNat = bWithGS(t, t.fGSnat);
     TH1D *bUp  = bWithGS(t, TMath::Min(1., t.fGSnat + 0.175));
 
-    FitRes rN = doFit(d05, {bNat, t.lc});
-    FitRes rU = doFit(d05, {bUp,  t.lc});
-    FitRes r3 = doFit(d05, {t.bFC, t.bGS, t.lc});
+    // fit up to where light+c dies out; purity converted back to 0-5 GeV
+    const double hiFit = lightTailEdge(t);
+    // nominal model: b / light+c, or b / c / light for PFJets (fitCLSeparate)
+    std::vector<TH1D*> vN, vU;
+    FitRes rN = (clSplit && cMultSigma > 0.) ? doFitCL(d05, bNat, t.c, t.l, cShareOfLC(t), fitLo, hiFit, nullptr, cMultSigma)
+                                             : fitNominal(d05, bNat, t, fitLo, hiFit, &vN);
+    if(clSplit && cMultSigma > 0.) vN = {bNat, t.c, t.l};
+    FitRes rU = clSplit ? doFit(d05, {bNat, t.lc}, fitLo, hiFit) : fitNominal(d05, bUp,  t, fitLo, hiFit, &vU);
+    if(clSplit){
+      vU = {bNat, t.lc};
+      CLExtra ex; doFitCL(d05, bNat, t.c, t.l, cShareOfLC(t), fitLo, hiFit, &ex, cMultSigma);
+      rcFit[i] = ex.rc; ercFit[i] = ex.erc; rcMC[i] = cShareOfLC(t);
+      printf("%3.0f-%-5.0f c share of non-b: fit %.2f+-%.2f, MC %.2f, c multiplier %.2f+-%.2f, corr(b, c) %+.2f, fit status %d\n",
+             lo, hi, ex.rc, ex.erc, rcMC[i], ex.m, ex.em, ex.corr, ex.status);
+    }
+    FitRes r3 = doFitGSLimited(d05, t, fitLo, hiFit);   // g->bb share 1.0-1.3 x PYTHIA (gsShareLimitLo/Hi, 2026-10-09); Hi 0: free
 
-    p2n[i] = rN.fb; e2n[i] = rN.efb;
-    p2g[i] = rU.fb; e2g[i] = rU.efb;
-    p3[i]  = r3.fb + r3.fGS;
+    p2n[i] = purityFull(rN, vN, 1, d05, fitLo, hiFit, &e2n[i]);
+    p2g[i] = purityFull(rU, vU, 1, d05, fitLo, hiFit, &e2g[i]);
     // purity error for the 3tpl fit: the two fractions are anticorrelated, so
     // adding in quadrature overstates it; quoted as an upper bound
-    e3[i]  = sqrt(r3.efb*r3.efb + r3.efGS*r3.efGS);
-    gsFit[i] = p3[i] > 0. ? r3.fGS/p3[i] : 0.;
-    egsFit[i] = p3[i] > 0. ? r3.efGS/p3[i] : 0.;
+    p3[i]  = purityFull(r3, {t.bFC, t.bGS, t.lc}, 2, d05, fitLo, hiFit, &e3[i]);
+    { // bGS share of the converted b count
+      const int b1 = d05->FindBin(fitLo + 1e-6), b2 = d05->FindBin(hiFit - 1e-6);
+      const double sF = t.bFC->Integral(b1, b2)/t.bFC->Integral(1, t.bFC->GetNbinsX()), sG = t.bGS->Integral(b1, b2)/t.bGS->Integral(1, t.bGS->GetNbinsX());
+      const double nF = sF > 0. ? r3.fb/sF : 0., nG = sG > 0. ? r3.fGS/sG : 0.;
+      gsFit[i]  = nF + nG > 0. ? nG/(nF + nG) : 0.;
+      egsFit[i] = nF + nG > 0. && sG > 0. ? r3.efGS/sG/(nF + nG) : 0.;
+    }
 
-    printf("%3.0f-%-5.0f %.3f+-%.3f(%4.1f) %.3f+-%.3f(%4.1f) %.3f+-%.3f(%4.1f) %.3f   | %.2f+-%.2f  %.2f\n",
-           lo, hi, rN.fb, rN.efb, rN.chi2, rU.fb, rU.efb, rU.chi2, p3[i], e3[i], r3.chi2, truth[i],
-           gsFit[i], egsFit[i], gsNat[i]);
+    printf("%3.0f-%-5.0f %.3f+-%.3f(%4.1f) %.3f+-%.3f(%4.1f) %.3f+-%.3f(%4.1f) %.3f   | %.2f+-%.2f  %.2f | fit 0-%.1f\n",
+           lo, hi, p2n[i], e2n[i], rN.chi2, p2g[i], e2g[i], rU.chi2, p3[i], e3[i], r3.chi2, truth[i],
+           gsFit[i], egsFit[i], gsNat[i], hiFit);
 
-    drawFit(d05, rN, false, lo, hi, "2 templates, natural g#rightarrowb#bar{b} share",
-            Form("%s/ptRelFit_2tpl_naturalGS_jetPt%.0f-%.0f.pdf", outDir, lo, hi));
-    drawFit(d05, rU, false, lo, hi, "2 templates, g#rightarrowb#bar{b} share + 0.175",
-            Form("%s/ptRelFit_2tpl_GSplus0p175_jetPt%.0f-%.0f.pdf", outDir, lo, hi));
-    drawFit(d05, r3, true, lo, hi, "3 templates, g#rightarrowb#bar{b} share free",
-            Form("%s/ptRelFit_3tpl_freeGS_jetPt%.0f-%.0f.pdf", outDir, lo, hi));
+    drawFit(d05, rN, false, lo, hi, (cMultSigma > 0. ? TString(Form("b / c / light, c weight #pm %.0f%%, natural g#rightarrowb#bar{b}", 100.*cMultSigma)) : TString(Form("%s, natural g#rightarrowb#bar{b} share", nomModelLabel()))).Data(),
+            Form("%s/ptRelFit_%s_naturalGS_jetPt%.0f-%.0f.pdf", outDir, clSplit ? "bCLight" : "2tpl", lo, hi), hiFit, p2n[i], e2n[i]);
+    if(clSplit) drawFit(d05, rU, false, lo, hi, "2 templates b / light+c, natural g#rightarrowb#bar{b} share",
+            Form("%s/ptRelFit_2tpl_naturalGS_jetPt%.0f-%.0f.pdf", outDir, lo, hi), hiFit, p2g[i], e2g[i]);
+    else drawFit(d05, rU, false, lo, hi, Form("%s, g#rightarrowb#bar{b} share + 0.175", nomModelLabel()),
+            Form("%s/ptRelFit_2tpl_GSplus0p175_jetPt%.0f-%.0f.pdf", outDir, lo, hi), hiFit, p2g[i], e2g[i]);
+    drawFit(d05, r3, true, lo, hi, gsTplLabel().Data(),
+            Form("%s/ptRelFit_%s_jetPt%.0f-%.0f.pdf", outDir, gsTplTag(), lo, hi), hiFit, p3[i], e3[i]);
+  }
+
+  // ---- results file (nominal smearing only), on ptEdges, for the b-jet chain ----
+  if(axisSigma == axisSigmaNominal && !clSplit){
+    gSystem->mkdir(gSystem->DirName(outRootColl), kTRUE);
+    TFile *fo = TFile::Open(outRootColl, "recreate");
+    auto book = [&](const char *name, const char *title, const double *v, const double *e){
+      TH1D *h = new TH1D(name, Form("%s;#it{p}_{T}^{jet} [GeV];b purity", title), NPt, ptEdges);
+      for(int i = 0; i < NPt; i++){ h->SetBinContent(i+1, v[i]); h->SetBinError(i+1, e ? e[i] : 0.); }
+      h->Write(); };
+    double zero[NPt] = {0};
+    book("h_bPurity_2tpl_naturalGS",   "2 templates, natural bGS share", p2n, e2n);
+    book("h_bPurity_2tpl_GSplus0p175", "2 templates, bGS share + 0.175 (nominal)", p2g, e2g);
+    book(Form("h_bPurity_%s", gsTplTag()), gsTplLabel().Data(), p3, e3);
+    book("h_bPurity_truth",            "PYTHIA truth", truth, zero);
+    book("h_bGSShare_fit",             "fitted bGS share of b (3 templates)", gsFit, egsFit);
+    book("h_bGSShare_nat",             "natural bGS share of b (PYTHIA)", gsNat, zero);
+    TNamed info("info", Form("pp %s, ptRel template fits per jet-pT window, fit 0 to the light+c %.2f quantile, purity over 0-5 GeV; "
+                              "axis smearing sigma %.4f (<0: none). data: %s. templates: %s",
+                              collLabel(), lcTailQuantileNominal, axisSigma, gSystem->BaseName(dataPath), gSystem->BaseName(mcPath)));
+    info.Write(); fo->Close();
+    printf("written %s\n", outRootColl.Data());
   }
 
   // ---- summary: purity vs jet pT ------------------------------------------
@@ -219,16 +254,45 @@ void plotBPurity_caloJets_pp()
 
     // upper right is empty (purities stay below ~0.7, errors included)
     TLegend *leg = makeLegend(0.45, 0.74, 0.95, 0.93, 0.032);
-    leg->AddEntry(gN, "2 templates, natural g#rightarrowb#bar{b} share", "lp");
-    leg->AddEntry(gU, "2 templates, g#rightarrowb#bar{b} share + 0.175", "lp");
+    leg->AddEntry(gN, (cMultSigma > 0. ? TString(Form("b / c / light, c weight #pm %.0f%%, natural g#rightarrowb#bar{b}", 100.*cMultSigma)) : TString(Form("%s, natural g#rightarrowb#bar{b} share", nomModelLabel()))).Data(), "lp");
+    leg->AddEntry(gU, clSplit ? "2 templates b / light+c, natural g#rightarrowb#bar{b} share" : Form("%s, g#rightarrowb#bar{b} share + 0.175", nomModelLabel()), "lp");
     leg->AddEntry(g3, "3 templates, g#rightarrowb#bar{b} share free", "lp");
     leg->AddEntry(gT, "PYTHIA truth", "p");
     leg->Draw();
     TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.040);
-    la.DrawLatex(0.18, 0.87, "pp 5.02 TeV, calo jets");
+    la.DrawLatex(0.18, 0.87, Form("pp 5.02 TeV, %s", collLabel()));
     la.SetTextSize(0.032);
-    la.DrawLatex(0.18, 0.82, Form("fit range %.0f < #it{p}_{T}^{rel} < %.0f GeV", fitLo, fitHi));
+    la.DrawLatex(0.18, 0.82, Form("fit from %.0f GeV to the light+c %.0f%% quantile", fitLo, 100*lcTailQuantileNominal));
+    if(axisLabel != "") la.DrawLatex(0.18, 0.70, axisLabel);
     savePdfTight(c, Form("%s/bPurity_vsJetPt.pdf", outDir));
+    delete c;
+  }
+
+  // ---- clSplit: fitted vs MC c share of the non-b jets ------------------------
+  if(clSplit){
+    TCanvas *c = new TCanvas("cCS", "", 800, 700);
+    c->SetLeftMargin(0.14); c->SetBottomMargin(0.13); c->SetRightMargin(0.04); c->SetTopMargin(0.06);
+    TH1F *fr = c->DrawFrame(ptEdges[0], 0., ptEdges[NPt], 1.4);
+    fr->GetXaxis()->SetTitle("#it{p}_{T}^{jet} [GeV]");
+    fr->GetYaxis()->SetTitle("c share of non-b jets, c / (c + light)");
+    fr->GetXaxis()->SetTitleSize(0.048); fr->GetYaxis()->SetTitleSize(0.044);
+    fr->GetXaxis()->SetLabelSize(0.040); fr->GetYaxis()->SetLabelSize(0.040);
+    double zero[NPt] = {0};
+    TGraphErrors *gF = new TGraphErrors(NPt, x, rcFit, ex, ercFit), *gM = new TGraphErrors(NPt, x, rcMC, ex, zero);
+    for(int i = NPt-1; i >= 0; i--) if(!fitted[i]){ gF->RemovePoint(i); gM->RemovePoint(i); }
+    drawUnderflowBand(0., 1.4, 0.05);
+    auto sty = [](TGraphErrors *g, const char *hex, int m){ int col = TColor::GetColor(hex);
+      g->SetLineColor(col); g->SetMarkerColor(col); g->SetMarkerStyle(m); g->SetMarkerSize(1.3); g->SetLineWidth(2); };
+    sty(gF, "#D55E00", markFilledCircle); sty(gM, "#000000", markOpenCircle);
+    TLine *l1 = new TLine(ptEdges[0], 1., ptEdges[NPt], 1.); l1->SetLineStyle(2); l1->SetLineColor(kGray+2); l1->Draw();
+    gM->Draw("P same"); gF->Draw("P same");
+    TLegend *leg = makeLegend(0.50, 0.80, 0.95, 0.93, 0.034);
+    leg->AddEntry(gF, cMultSigma > 0. ? Form("fit, b / c / light, c weight #pm %.0f%% constraint", 100.*cMultSigma) : "fit, 3 templates b / c / light", "lp");
+    leg->AddEntry(gM, "PYTHIA, inside light+c", "p");
+    leg->Draw();
+    TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.040);
+    la.DrawLatex(0.18, 0.87, Form("pp 5.02 TeV, %s", collLabel()));
+    savePdfTight(c, Form("%s/cShare_vsJetPt.pdf", outDir));
     delete c;
   }
 
@@ -260,7 +324,7 @@ void plotBPurity_caloJets_pp()
     leg->AddEntry(gUp, "natural + 0.175 (bGS_multiplier = 1.175)", "p");
     leg->Draw();
     TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.040);
-    la.DrawLatex(0.18, 0.885, "pp 5.02 TeV, calo jets");
+    la.DrawLatex(0.18, 0.885, Form("pp 5.02 TeV, %s", collLabel()));
     savePdfTight(c, Form("%s/bGSShare_vsJetPt.pdf", outDir));
     delete c;
   }

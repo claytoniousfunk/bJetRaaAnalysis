@@ -1,4 +1,41 @@
 #include "../../headers/functions/divideByBinwidth.h"
+#include "../../headers/plotting/plotStyle.h"
+
+// Clone h and divide it by its content in the bin containing pt, so curves with
+// different normalisations can be compared by shape alone.
+TH1D* normalizeAtPt(TH1D *h, double pt, const char *name){
+
+  TH1D *r = (TH1D*) h->Clone(name);
+  r->SetDirectory(nullptr);
+  double v = h->GetBinContent(h->FindBin(pt));
+  if(v > 0) r->Scale(1./v);
+  return r;
+
+}
+
+// The correction-factor files are shared with calculateBJetsPerZ, which
+// rewrites them on its own jet-pT axis (60-500 in 9 bins since 2026-09-24)
+// every time it runs. Pick the bins matching ref's axis by edge, so Divide never
+// sees a mismatched axis whichever macro wrote the files last.
+TH1D* matchAxis(TH1D *cf, TH1D *ref){
+
+  TH1D *r = (TH1D*) ref->Clone(Form("%s_onAxis",cf->GetName()));
+  r->SetDirectory(nullptr);
+  r->Reset();
+  for(int i = 1; i <= ref->GetNbinsX(); i++){
+    int j = cf->FindBin(ref->GetBinCenter(i));
+    if(fabs(cf->GetXaxis()->GetBinLowEdge(j) - ref->GetXaxis()->GetBinLowEdge(i)) > 1e-6 ||
+       fabs(cf->GetXaxis()->GetBinUpEdge(j)  - ref->GetXaxis()->GetBinUpEdge(i))  > 1e-6){
+      printf("FATAL: %s has no bin [%g,%g]\n", cf->GetName(),
+             ref->GetXaxis()->GetBinLowEdge(i), ref->GetXaxis()->GetBinUpEdge(i));
+      return nullptr;
+    }
+    r->SetBinContent(i, cf->GetBinContent(j));
+    r->SetBinError(i, cf->GetBinError(j));
+  }
+  return r;
+
+}
 
 double integrate(TH1D *h, double lowerBound, double upperBound){
 
@@ -77,29 +114,29 @@ void stylizeHistograms(TH1D *h0, TH1D *h1, TH1D *h2, TH1D *h3, TH1D *h4){
 }
 
 
-void newFractionCalculation(bool useDiJetNormalizationForPP = false,
-			    bool useMinBiasNormalizationForPP = true){
+void newFractionCalculation(bool useDiJetNormalizationForPP = true,
+			    bool useMinBiasNormalizationForPP = false){
 
   TFile *file_MinBiasJetSpectra, *file_CorrectedBJetSpectra, *file_MuTagMuTrigBJetSpectra, *file_DoubleRatio, *file_InclJetPbPbToPP, *file_BJetPbPbToPP, *file_InclusiveBJetFraction, *file_MuTagMuTrigJetSpectra;
 
   TLine *li = new TLine();
 
-  TFile *file_bFrac_CMS_pp_7TeV = TFile::Open("../../rootFiles/HEPData/JHEP042012084/bFrac.root");
-  TH1F *bFrac_CMS_pp_7TeV;
-  file_bFrac_CMS_pp_7TeV->GetObject("bFrac",bFrac_CMS_pp_7TeV);
+  // TFile *file_bFrac_CMS_pp_7TeV = TFile::Open("../../rootFiles/HEPData/JHEP042012084/bFrac.root");
+  // TH1F *bFrac_CMS_pp_7TeV;
+  // file_bFrac_CMS_pp_7TeV->GetObject("bFrac",bFrac_CMS_pp_7TeV);
 
 
-  bFrac_CMS_pp_7TeV->SetLineColor(kPink-9);
-  bFrac_CMS_pp_7TeV->SetMarkerColor(kPink-9);
-  bFrac_CMS_pp_7TeV->SetMarkerStyle(33);
-  bFrac_CMS_pp_7TeV->SetMarkerSize(2.5);
-  bFrac_CMS_pp_7TeV->SetLineWidth(4);
+  // bFrac_CMS_pp_7TeV->SetLineColor(kPink-9);
+  // bFrac_CMS_pp_7TeV->SetMarkerColor(kPink-9);
+  // bFrac_CMS_pp_7TeV->SetMarkerStyle(33);
+  // bFrac_CMS_pp_7TeV->SetMarkerSize(2.5);
+  // bFrac_CMS_pp_7TeV->SetLineWidth(4);
   
 
   // load bPurity information
 
-  //TFile *file_bPurity = TFile::Open("../../rootFiles/bPurityResults/latest/bPurityResults_DATA-1_mergeB-1_mergeC-1_pTrel-0.0to3.0_cMult-1.0_bMult-1.175_JERsmear-0_JEUShiftUp-0_JEUShiftDown-0_centShiftUp-0_centShiftDown-0.root");
-  TFile *file_bPurity = TFile::Open("../../rootFiles/bPurityResults/latest/pp_inclMuons.root");
+  TFile *file_bPurity = TFile::Open("../../rootFiles/bPurityResults/latest/bPurityResults_DATA-1_mergeB-1_mergeC-1_pTrel-0.0to3.0_cMult-1.0_bMult-1.175_JERsmear-0_JEUShiftUp-0_JEUShiftDown-0_centShiftUp-0_centShiftDown-0.root");
+  //TFile *file_bPurity = TFile::Open("../../rootFiles/bPurityResults/latest/pp_inclMuons.root");
   
   TH1D *bPurity_muTag_muTrig_pp, *bPurity_muTag_muTrig_C4, *bPurity_muTag_muTrig_C3, *bPurity_muTag_muTrig_C2, *bPurity_muTag_muTrig_C1;
   
@@ -193,6 +230,7 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
 
   TH1D *r_mcBJetPt_pp;
   r_mcBJetPt_pp = (TH1D*) h_mcBJetPt_pp->Clone("r_mcBJetPt_pp");
+  cout << "Divide 1\n";
   r_mcBJetPt_pp->Divide(h_mcBJetPt_pp,h_mcJetPt_pp,1,1,"B");
 
   r_mcBJetPt_pp->Draw();
@@ -528,12 +566,11 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
 
 
   // // scale by 1/N_evt
-  // h_jetPt_muTag_muTrig_pp->Scale(1 / (1.*N_evt_muTag_muTrig_pp));
-  // h_jetPt_muTag_muTrig_C4->Scale(1 / (1.*N_evt_muTag_muTrig_C4));
-  // h_jetPt_muTag_muTrig_C3->Scale(1 / (1.*N_evt_muTag_muTrig_C3));  
-  // h_jetPt_muTag_muTrig_C2->Scale(1 / (1.*N_evt_muTag_muTrig_C2));
-  // h_jetPt_muTag_muTrig_C1->Scale(1 / (1.*N_evt_muTag_muTrig_C1));
-
+  h_jetPt_muTag_muTrig_pp->Scale(1 / (1.*N_evt_muTag_muTrig_pp));
+  h_jetPt_muTag_muTrig_C4->Scale(1 / (1.*N_evt_muTag_muTrig_C4));
+  h_jetPt_muTag_muTrig_C3->Scale(1 / (1.*N_evt_muTag_muTrig_C3));  
+  h_jetPt_muTag_muTrig_C2->Scale(1 / (1.*N_evt_muTag_muTrig_C2));
+  h_jetPt_muTag_muTrig_C1->Scale(1 / (1.*N_evt_muTag_muTrig_C1));
 
   h_jetPt_pp->Scale(1./N_evt_pp_MinBias);
   h_jetPt_C4->Scale(1./N_evt_C4_MinBias);
@@ -542,11 +579,11 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   h_jetPt_C1->Scale(1./N_evt_C1_MinBias);
 
   // // scale by 1 / (NZ/recoEff^2) // need recoEff^2 because reconstructing 2 muons
-  h_jetPt_muTag_muTrig_pp->Scale(1./(NZ_pp/(0.9708*0.9708)));
-  h_jetPt_muTag_muTrig_C4->Scale(1./(NZ_C4/(0.9778*0.9778)));
-  h_jetPt_muTag_muTrig_C3->Scale(1./(NZ_C3/(0.9856*0.9856)));
-  h_jetPt_muTag_muTrig_C2->Scale(1./(NZ_C2/(0.9069*0.9069)));
-  h_jetPt_muTag_muTrig_C1->Scale(1./(NZ_C1/(0.8627*0.8627)));
+  // h_jetPt_muTag_muTrig_pp->Scale(1./(NZ_pp/(0.9708*0.9708)));
+  // h_jetPt_muTag_muTrig_C4->Scale(1./(NZ_C4/(0.9778*0.9778)));
+  // h_jetPt_muTag_muTrig_C3->Scale(1./(NZ_C3/(0.9856*0.9856)));
+  // h_jetPt_muTag_muTrig_C2->Scale(1./(NZ_C2/(0.9069*0.9069)));
+  // h_jetPt_muTag_muTrig_C1->Scale(1./(NZ_C1/(0.8627*0.8627)));
 
   // h_jetPt_muTag_muTrig_pp->Scale(1./(NZ_pp/(1.)));
   // h_jetPt_muTag_muTrig_C4->Scale(1./(NZ_C4/(1.)));
@@ -586,7 +623,7 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   h_jetPt_muTag_muTrig_C1->Draw("same");
   leg->Draw();
   canv_muTag_muTrig->SaveAs("./figures/spectra_muTag_muTrig.pdf");
-  file_MuTagMuTrigJetSpectra = (TFile*) TFile::Open("./rootFiles/MuTagMuTrigJetSpectra/Data/histograms_MuTagMuTrigJetSpectra.root","recreate");
+  file_MuTagMuTrigJetSpectra = (TFile*) TFile::Open("../../rootFiles/MuTagMuTrigJetSpectra/Data/histograms_MuTagMuTrigJetSpectra.root","recreate");
   h_jetPt_muTag_muTrig_pp->Write();
   h_jetPt_muTag_muTrig_C4->Write();  
   h_jetPt_muTag_muTrig_C3->Write();
@@ -631,8 +668,8 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   h_bJetPt_muTag_muTrig_C2->Draw("same");
   h_bJetPt_muTag_muTrig_C1->Draw("same");
   leg->Draw();
-  canv_bJet_muTag_muTrig->SaveAs("./figures/spectra_bJet_muTag_muTrig.pdf");
-  file_MuTagMuTrigBJetSpectra = (TFile*) TFile::Open("./rootFiles/MuTagMuTrigBJetSpectra/Data/histograms_MuTagMuTrigBJetSpectra.root","recreate");
+  canv_bJet_muTag_muTrig->SaveAs("../../figures/newFractionCalculation/spectra_bJet_muTag_muTrig.pdf");
+  file_MuTagMuTrigBJetSpectra = (TFile*) TFile::Open("../../rootFiles/MuTagMuTrigBJetSpectra/Data/histograms_MuTagMuTrigBJetSpectra.root","recreate");
   h_bJetPt_muTag_muTrig_pp->Write();
   h_bJetPt_muTag_muTrig_C3->Write();
   h_bJetPt_muTag_muTrig_C4->Write();  
@@ -654,45 +691,77 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   h_bJetPt_corr_C1 = (TH1D*) h_bJetPt_muTag_muTrig_C1->Clone("h_bJetPt_corr_C1");
 
   // "MinBias equivalent events" conversion
-  // h_bJetPt_corr_pp->Scale(f_evt_jet_pp * f_evt_muTag_pp * f_evt_muTrig_pp);
-  // h_bJetPt_corr_C4->Scale(f_evt_jet_C4 * f_evt_muTag_C4 * f_evt_muTrig_C4);
-  // h_bJetPt_corr_C3->Scale(f_evt_jet_C3 * f_evt_muTag_C3 * f_evt_muTrig_C3);  
-  // h_bJetPt_corr_C2->Scale(f_evt_jet_C2 * f_evt_muTag_C2 * f_evt_muTrig_C2);
-  // h_bJetPt_corr_C1->Scale(f_evt_jet_C1 * f_evt_muTag_C1 * f_evt_muTrig_C1);
+  h_bJetPt_corr_pp->Scale(f_evt_jet_pp * f_evt_muTag_pp * f_evt_muTrig_pp);
+  h_bJetPt_corr_C4->Scale(f_evt_jet_C4 * f_evt_muTag_C4 * f_evt_muTrig_C4);
+  h_bJetPt_corr_C3->Scale(f_evt_jet_C3 * f_evt_muTag_C3 * f_evt_muTrig_C3);  
+  h_bJetPt_corr_C2->Scale(f_evt_jet_C2 * f_evt_muTag_C2 * f_evt_muTrig_C2);
+  h_bJetPt_corr_C1->Scale(f_evt_jet_C1 * f_evt_muTag_C1 * f_evt_muTrig_C1);
 
-  //h_bJetPt_corr_pp->Divide(corrFactor_3d_pp);
+  // Put the correction factors on this macro's jet-pT axis (see matchAxis).
+  corrFactor_1_pp = matchAxis(corrFactor_1_pp, h_bJetPt_corr_pp);
+  corrFactor_2_pp = matchAxis(corrFactor_2_pp, h_bJetPt_corr_pp);
+  corrFactor_3d_pp = matchAxis(corrFactor_3d_pp, h_bJetPt_corr_pp);
+  corrFactor_1_C4 = matchAxis(corrFactor_1_C4, h_bJetPt_corr_pp);
+  corrFactor_2_C4 = matchAxis(corrFactor_2_C4, h_bJetPt_corr_pp);
+  corrFactor_3d_C4 = matchAxis(corrFactor_3d_C4, h_bJetPt_corr_pp);
+  corrFactor_1_C3 = matchAxis(corrFactor_1_C3, h_bJetPt_corr_pp);
+  corrFactor_2_C3 = matchAxis(corrFactor_2_C3, h_bJetPt_corr_pp);
+  corrFactor_3d_C3 = matchAxis(corrFactor_3d_C3, h_bJetPt_corr_pp);
+  corrFactor_1_C2 = matchAxis(corrFactor_1_C2, h_bJetPt_corr_pp);
+  corrFactor_2_C2 = matchAxis(corrFactor_2_C2, h_bJetPt_corr_pp);
+  corrFactor_3d_C2 = matchAxis(corrFactor_3d_C2, h_bJetPt_corr_pp);
+  corrFactor_1_C1 = matchAxis(corrFactor_1_C1, h_bJetPt_corr_pp);
+  corrFactor_2_C1 = matchAxis(corrFactor_2_C1, h_bJetPt_corr_pp);
+  corrFactor_3d_C1 = matchAxis(corrFactor_3d_C1, h_bJetPt_corr_pp);
+
+  cout << "Divide 2\n";
+  h_bJetPt_corr_pp->Divide(corrFactor_3d_pp);
   // h_bJetPt_corr_pp->Divide(corrFactor_3_pp);
-  // h_bJetPt_corr_pp->Divide(corrFactor_2_pp);
-  h_bJetPt_corr_pp->Scale(1./0.9708);
+  cout << "Divide 3\n";
+  h_bJetPt_corr_pp->Divide(corrFactor_2_pp);
+  //h_bJetPt_corr_pp->Scale(1./0.9708);
   //h_bJetPt_corr_pp->Scale(1./0.91);
+  cout << "Divide 4\n";
   h_bJetPt_corr_pp->Divide(corrFactor_1_pp);
-  
-  //h_bJetPt_corr_C4->Divide(corrFactor_3d_C4);
+
+  cout << "Divide 5\n";
+  h_bJetPt_corr_C4->Divide(corrFactor_3d_C4);
   // h_bJetPt_corr_C4->Divide(corrFactor_3_C4);
-  // h_bJetPt_corr_C4->Divide(corrFactor_2_C4);
-  h_bJetPt_corr_C4->Scale(1./0.9778);
+  cout << "Divide 6\n";
+  h_bJetPt_corr_C4->Divide(corrFactor_2_C4);
+  //h_bJetPt_corr_C4->Scale(1./0.9778);
   //h_bJetPt_corr_C4->Scale(1./0.94);
+  cout << "Divide 7\n";
   h_bJetPt_corr_C4->Divide(corrFactor_1_C4);
 
-  //h_bJetPt_corr_C3->Divide(corrFactor_3d_C3);
+  cout << "Divide 8\n";
+  h_bJetPt_corr_C3->Divide(corrFactor_3d_C3);
   // h_bJetPt_corr_C3->Divide(corrFactor_3_C3);
-  // h_bJetPt_corr_C3->Divide(corrFactor_2_C3);
-  h_bJetPt_corr_C3->Scale(1./0.9856);
+  cout << "Divide 9\n";
+  h_bJetPt_corr_C3->Divide(corrFactor_2_C3);
+  //h_bJetPt_corr_C3->Scale(1./0.9856);
   //h_bJetPt_corr_C3->Scale(1./0.94);
+  cout << "Divide 10\n";
   h_bJetPt_corr_C3->Divide(corrFactor_1_C3);
 
-  //h_bJetPt_corr_C2->Divide(corrFactor_3d_C2);
+  cout << "Divide 11\n";
+  h_bJetPt_corr_C2->Divide(corrFactor_3d_C2);
   // h_bJetPt_corr_C2->Divide(corrFactor_3_C2);
-  // h_bJetPt_corr_C2->Divide(corrFactor_2_C2);
-  h_bJetPt_corr_C2->Scale(1./0.9069);
+  cout << "Divide 12\n";
+  h_bJetPt_corr_C2->Divide(corrFactor_2_C2);
+  //h_bJetPt_corr_C2->Scale(1./0.9069);
   //h_bJetPt_corr_C2->Scale(1./0.90);
+  cout << "Divide 13\n";
   h_bJetPt_corr_C2->Divide(corrFactor_1_C2);
 
-  //h_bJetPt_corr_C1->Divide(corrFactor_3d_C1);
+  cout << "Divide 14\n";
+  h_bJetPt_corr_C1->Divide(corrFactor_3d_C1);
   // h_bJetPt_corr_C1->Divide(corrFactor_3_C1);
-  // h_bJetPt_corr_C1->Divide(corrFactor_2_C1);
-  h_bJetPt_corr_C1->Scale(1./0.8627);
+  cout << "Divide 15\n";
+  h_bJetPt_corr_C1->Divide(corrFactor_2_C1);
+  //h_bJetPt_corr_C1->Scale(1./0.8627);
   //h_bJetPt_corr_C1->Scale(1./0.84);
+  cout << "Divide 16\n";
   h_bJetPt_corr_C1->Divide(corrFactor_1_C1);
 
   TCanvas *canv_bJet_corr = new TCanvas("canv_bJet_corr","canv_bJet_corr",700,700);
@@ -713,8 +782,8 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   h_bJetPt_corr_C2->Draw("same");
   h_bJetPt_corr_C1->Draw("same");
   leg->Draw();
-  canv_bJet_corr->SaveAs("./figures/spectra_bJet_corr.pdf");
-  file_CorrectedBJetSpectra = (TFile*) TFile::Open("./rootFiles/CorrectedBJetSpectra/Data/histograms_CorrectedBJetSpectra.root","recreate");
+  canv_bJet_corr->SaveAs("../../figures/newFractionCalculation/spectra_bJet_corr.pdf");
+  file_CorrectedBJetSpectra = (TFile*) TFile::Open("../../rootFiles/CorrectedBJetSpectra/Data/histograms_CorrectedBJetSpectra.root","recreate");
   h_bJetPt_corr_pp->Write();
   h_bJetPt_corr_C4->Write();
   h_bJetPt_corr_C3->Write();
@@ -741,8 +810,8 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   h_jetPt_C2->Draw("same");
   h_jetPt_C1->Draw("same");
   leg->Draw();
-  canv_MinBias->SaveAs("./figures/spectra_MinBias.pdf");
-  file_MinBiasJetSpectra = (TFile*) TFile::Open("./rootFiles/MinBiasJetSpectra/Data/histograms_MinBiasJetSpectra.root","recreate");
+  canv_MinBias->SaveAs("../../figures/newFractionCalculation/spectra_MinBias.pdf");
+  file_MinBiasJetSpectra = (TFile*) TFile::Open("../../rootFiles/MinBiasJetSpectra/Data/histograms_MinBiasJetSpectra.root","recreate");
   h_jetPt_pp->Write();
   h_jetPt_C4->Write();
   h_jetPt_C3->Write();
@@ -754,38 +823,38 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   TH1D *h_bJetPt_corr_pp_norm = (TH1D*) h_bJetPt_corr_pp->Clone("h_bJetPt_corr_pp_norm"); 
   TH1D *h_jetPt_pp_norm = (TH1D*) h_jetPt_pp->Clone("h_jetPt_pp_norm");
 
-  //h_bJetPt_corr_pp_norm->Scale(1./h_bJetPt_corr_pp_norm->Integral());
-  //h_jetPt_pp_norm->Scale(1./h_jetPt_pp_norm->Integral());
+  // h_bJetPt_corr_pp_norm->Scale(1./h_bJetPt_corr_pp_norm->Integral());
+  // h_jetPt_pp_norm->Scale(1./h_jetPt_pp_norm->Integral());
 
   ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
   //////////////////////////   bJet RAA calculation
 
 
-  TH1D *bJet_pp_xSection = (TH1D*) h_bJetPt_corr_pp->Clone("bJet_pp_xSection");
-  // bJet_pp_xSection->Scale(N_evt_muTag_muTrig_pp / (f_evt_jet_pp * f_evt_muTag_pp * f_evt_muTrig_pp));// undo scaling only for pp
-  TH1D *bJetRAA_C4 = (TH1D*) h_bJetPt_corr_C4->Clone("bJetRAA_C4");
-  TH1D *bJetRAA_C3 = (TH1D*) h_bJetPt_corr_C3->Clone("bJetRAA_C3");
-  TH1D *bJetRAA_C2 = (TH1D*) h_bJetPt_corr_C2->Clone("bJetRAA_C2");
-  TH1D *bJetRAA_C1 = (TH1D*) h_bJetPt_corr_C1->Clone("bJetRAA_C1");
+  // TH1D *bJet_pp_xSection = (TH1D*) h_bJetPt_corr_pp->Clone("bJet_pp_xSection");
+  // // bJet_pp_xSection->Scale(N_evt_muTag_muTrig_pp / (f_evt_jet_pp * f_evt_muTag_pp * f_evt_muTrig_pp));// undo scaling only for pp
+  // TH1D *bJetRAA_C4 = (TH1D*) h_bJetPt_corr_C4->Clone("bJetRAA_C4");
+  // TH1D *bJetRAA_C3 = (TH1D*) h_bJetPt_corr_C3->Clone("bJetRAA_C3");
+  // TH1D *bJetRAA_C2 = (TH1D*) h_bJetPt_corr_C2->Clone("bJetRAA_C2");
+  // TH1D *bJetRAA_C1 = (TH1D*) h_bJetPt_corr_C1->Clone("bJetRAA_C1");
 
-  bJet_pp_xSection->Scale(1./(299490.144921629071)); // luminosity scale [1/nb]
-  bJetRAA_C4->Scale(1./(0.7452E-6)); // TAA scale [nb]
-  bJetRAA_C3->Scale(1./(3.95E-6));
-  bJetRAA_C2->Scale(1./(11.60E-6));
-  bJetRAA_C1->Scale(1./(11.60E-6));
+  // bJet_pp_xSection->Scale(1./(299490.144921629071)); // luminosity scale [1/nb]
+  // bJetRAA_C4->Scale(1./(0.7452E-6)); // TAA scale [nb]
+  // bJetRAA_C3->Scale(1./(3.95E-6));
+  // bJetRAA_C2->Scale(1./(11.60E-6));
+  // bJetRAA_C1->Scale(1./(11.60E-6));
 
-  bJetRAA_C4->Divide(bJetRAA_C4,bJet_pp_xSection,1,1,"");
-  bJetRAA_C3->Divide(bJetRAA_C3,bJet_pp_xSection,1,1,"");
-  bJetRAA_C2->Divide(bJetRAA_C2,bJet_pp_xSection,1,1,"");
-  bJetRAA_C1->Divide(bJetRAA_C1,bJet_pp_xSection,1,1,"");
+  // bJetRAA_C4->Divide(bJetRAA_C4,bJet_pp_xSection,1,1,"");
+  // bJetRAA_C3->Divide(bJetRAA_C3,bJet_pp_xSection,1,1,"");
+  // bJetRAA_C2->Divide(bJetRAA_C2,bJet_pp_xSection,1,1,"");
+  // bJetRAA_C1->Divide(bJetRAA_C1,bJet_pp_xSection,1,1,"");
 
-  TCanvas *canv_bJetRAA = new TCanvas("canv_bJetRAA","canv_bJetRAA",700,700);
-  canv_bJetRAA->cd();
-  //bJet_pp_xSection->Draw();
-  bJetRAA_C4->Draw();
-  bJetRAA_C3->Draw("same");
-  bJetRAA_C2->Draw("same");
-  bJetRAA_C1->Draw("same");
+  // TCanvas *canv_bJetRAA = new TCanvas("canv_bJetRAA","canv_bJetRAA",700,700);
+  // canv_bJetRAA->cd();
+  // //bJet_pp_xSection->Draw();
+  // bJetRAA_C4->Draw();
+  // bJetRAA_C3->Draw("same");
+  // bJetRAA_C2->Draw("same");
+  // bJetRAA_C1->Draw("same");
   
   
 
@@ -798,31 +867,31 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
 
 
   // load the reverse-unfold correction factors
-  TFile *file_reverseUnfold_pp = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_pp.root");
-  TH1D *reverseUnfoldFactor_pp;
-  file_reverseUnfold_pp->GetObject("reverseUnfoldFactor_pp",reverseUnfoldFactor_pp);
+  // TFile *file_reverseUnfold_pp = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_pp.root");
+  // TH1D *reverseUnfoldFactor_pp;
+  // file_reverseUnfold_pp->GetObject("reverseUnfoldFactor_pp",reverseUnfoldFactor_pp);
 
-  TFile *file_reverseUnfold_C4 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C4.root");
-  TH1D *reverseUnfoldFactor_C4;
-  file_reverseUnfold_C4->GetObject("reverseUnfoldFactor_C4",reverseUnfoldFactor_C4);
+  // TFile *file_reverseUnfold_C4 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C4.root");
+  // TH1D *reverseUnfoldFactor_C4;
+  // file_reverseUnfold_C4->GetObject("reverseUnfoldFactor_C4",reverseUnfoldFactor_C4);
 
-  TFile *file_reverseUnfold_C3 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C3.root");
-  TH1D *reverseUnfoldFactor_C3;
-  file_reverseUnfold_C3->GetObject("reverseUnfoldFactor_C3",reverseUnfoldFactor_C3);
+  // TFile *file_reverseUnfold_C3 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C3.root");
+  // TH1D *reverseUnfoldFactor_C3;
+  // file_reverseUnfold_C3->GetObject("reverseUnfoldFactor_C3",reverseUnfoldFactor_C3);
 
-  TFile *file_reverseUnfold_C2 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C2.root");
-  TH1D *reverseUnfoldFactor_C2;
-  file_reverseUnfold_C2->GetObject("reverseUnfoldFactor_C2",reverseUnfoldFactor_C2);
+  // TFile *file_reverseUnfold_C2 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C2.root");
+  // TH1D *reverseUnfoldFactor_C2;
+  // file_reverseUnfold_C2->GetObject("reverseUnfoldFactor_C2",reverseUnfoldFactor_C2);
 
-  TFile *file_reverseUnfold_C1 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C1.root");
-  TH1D *reverseUnfoldFactor_C1;
-  file_reverseUnfold_C1->GetObject("reverseUnfoldFactor_C1",reverseUnfoldFactor_C1);
+  // TFile *file_reverseUnfold_C1 = (TFile*) TFile::Open("../../rootFiles/correctionFactors/reverseUnfoldFactor_C1.root");
+  // TH1D *reverseUnfoldFactor_C1;
+  // file_reverseUnfold_C1->GetObject("reverseUnfoldFactor_C1",reverseUnfoldFactor_C1);
 
-  h_bJetPt_corr_pp_norm->Multiply(reverseUnfoldFactor_pp);
-  h_bJetPt_corr_C4->Multiply(reverseUnfoldFactor_C4);
-  h_bJetPt_corr_C3->Multiply(reverseUnfoldFactor_C3);
-  h_bJetPt_corr_C2->Multiply(reverseUnfoldFactor_C2);
-  h_bJetPt_corr_C1->Multiply(reverseUnfoldFactor_C1);
+  // h_bJetPt_corr_pp_norm->Multiply(reverseUnfoldFactor_pp);
+  // h_bJetPt_corr_C4->Multiply(reverseUnfoldFactor_C4);
+  // h_bJetPt_corr_C3->Multiply(reverseUnfoldFactor_C3);
+  // h_bJetPt_corr_C2->Multiply(reverseUnfoldFactor_C2);
+  // h_bJetPt_corr_C1->Multiply(reverseUnfoldFactor_C1);
   
   
   
@@ -843,19 +912,19 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   bFraction_C1->Divide(bFraction_C1,h_bJetPt_corr_pp_norm,1,1,"");
 
   TH1D *inclFraction_C4 = (TH1D*) h_jetPt_C4->Clone("inclFraction_C4");
-  inclFraction_C4->Scale(1./inclFraction_C4->Integral());
+  //inclFraction_C4->Scale(1./inclFraction_C4->Integral());
   inclFraction_C4->Divide(inclFraction_C4,h_jetPt_pp_norm,1,1,"");
   
   TH1D *inclFraction_C3 = (TH1D*) h_jetPt_C3->Clone("inclFraction_C3");
-  inclFraction_C3->Scale(1./inclFraction_C3->Integral());
+  //inclFraction_C3->Scale(1./inclFraction_C3->Integral());
   inclFraction_C3->Divide(inclFraction_C3,h_jetPt_pp_norm,1,1,"");
   
   TH1D *inclFraction_C2 = (TH1D*) h_jetPt_C2->Clone("inclFraction_C2");
-  inclFraction_C2->Scale(1./inclFraction_C2->Integral());
+  //inclFraction_C2->Scale(1./inclFraction_C2->Integral());
   inclFraction_C2->Divide(inclFraction_C2,h_jetPt_pp_norm,1,1,"");
   
   TH1D *inclFraction_C1 = (TH1D*) h_jetPt_C1->Clone("inclFraction_C1");
-  inclFraction_C1->Scale(1./inclFraction_C1->Integral());
+  //inclFraction_C1->Scale(1./inclFraction_C1->Integral());
   inclFraction_C1->Divide(inclFraction_C1,h_jetPt_pp_norm,1,1,"");
 
   TH1D *inclBFraction_pp = (TH1D*) h_bJetPt_corr_pp->Clone("inclBFraction_pp");
@@ -890,15 +959,15 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   inclBFraction_pp->GetYaxis()->SetRangeUser(0.0,0.1);
   inclBFraction_pp->GetXaxis()->SetRangeUser(90,200);
   inclBFraction_pp->Draw();
-  // inclBFraction_C4->Draw("same");  
-  // inclBFraction_C3->Draw("same");
-  // inclBFraction_C2->Draw("same");
-  // inclBFraction_C1->Draw("same");
+  inclBFraction_C4->Draw("same");  
+  inclBFraction_C3->Draw("same");
+  inclBFraction_C2->Draw("same");
+  inclBFraction_C1->Draw("same");
   r_mcBJetPt_pp->Draw("same hist l");
-  bFrac_CMS_pp_7TeV->Draw("same");
+  //bFrac_CMS_pp_7TeV->Draw("same");
   leg->Draw();
-  canv_inclBFraction->SaveAs("./figures/inclusiveBJetFraction.pdf");
-  file_InclusiveBJetFraction = (TFile*) TFile::Open("./rootFiles/InclusiveBJetFraction/Data/histograms_InclusiveBJetFraction.root","recreate");
+  canv_inclBFraction->SaveAs("../../figures/newFractionCalculation/inclusiveBJetFraction.pdf");
+  file_InclusiveBJetFraction = (TFile*) TFile::Open("../../rootFiles/InclusiveBJetFraction/Data/histograms_InclusiveBJetFraction.root","recreate");
   inclBFraction_pp->Write();
   inclBFraction_C4->Write();
   inclBFraction_C3->Write();
@@ -931,12 +1000,60 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   li->DrawLine(80,1,300,1);
   leg->Draw();
   canv_bFraction->SaveAs("./figures/bJetPbPbToPP.pdf");
-  file_BJetPbPbToPP = (TFile*) TFile::Open("./rootFiles/BJetPbPbToPP/Data/histograms_BJetPbPbToPP.root","recreate");
+  file_BJetPbPbToPP = (TFile*) TFile::Open("../../rootFiles/BJetPbPbToPP/Data/histograms_BJetPbPbToPP.root","recreate");
   bFraction_C4->Write();
   bFraction_C3->Write();
   bFraction_C2->Write();
   bFraction_C1->Write();
   file_BJetPbPbToPP->Close();
+
+  // ---- b-jet PbPb/pp: shape check against calculateBJetsPerZ -----------------
+  // This chain normalises per MinBias-equivalent event, calculateBJetsPerZ per
+  // Z, so only the SHAPE is comparable: each curve is divided by its own
+  // 90-100 GeV bin. Whatever that file holds depends on the flags of the last
+  // calculateBJetsPerZ run (unfolding, fake-ptRel subtraction).
+  {
+    initPlotStyle();
+    TFile *f_perZ = TFile::Open("../calculateBJetsPerZ/rootFiles/BJetPbPbToPP/Data/histograms_BJetPbPbToPP.root");
+
+    TH1D *bRatio[4]      = {bFraction_C1, bFraction_C2, bFraction_C3, bFraction_C4};
+    const char *cls[4]   = {"C1", "C2", "C3", "C4"};
+    const char *clsLab[4] = {"PbPb 0-10%", "PbPb 10-30%", "PbPb 30-50%", "PbPb 50-80%"};
+    const double normPt  = 95.;
+
+    TCanvas *canv_bShape = new TCanvas("canv_bShape","canv_bShape",1000,900);
+    canv_bShape->Divide(2,2);
+    for(int k = 0; k < 4; k++){
+      canv_bShape->cd(k+1);
+      gPad->SetLeftMargin(0.15);
+      gPad->SetBottomMargin(0.13);
+
+      TH1D *hThis = normalizeAtPt(bRatio[k], normPt, Form("bShape_newFrac_%s",cls[k]));
+      styleH(hThis, hexData, markFilledCircle, 1.2);
+      hThis->SetTitle("");
+      hThis->GetXaxis()->SetRangeUser(80,300);
+      hThis->GetYaxis()->SetRangeUser(0,2.5);
+      hThis->GetXaxis()->SetTitle("Jet #it{p}_{T} [GeV]");
+      hThis->GetYaxis()->SetTitle("#it{b}-jet PbPb/pp, norm. to 90-100 GeV");
+      hThis->Draw("e1");
+
+      TLegend *l = makeLegend(0.40,0.70,0.88,0.88,0.042);
+      l->SetHeader(clsLab[k]);
+      l->AddEntry(hThis,"newFractionCalculation","lp");
+
+      TH1D *hPerZ = f_perZ ? (TH1D*) f_perZ->Get(Form("bFraction_%s",cls[k])) : nullptr;
+      if(hPerZ){
+        TH1D *hOther = normalizeAtPt(hPerZ, normPt, Form("bShape_perZ_%s",cls[k]));
+        styleH(hOther, hexCorrected, markOpenSquare, 1.2);
+        hOther->Draw("e1 same");
+        l->AddEntry(hOther,"calculateBJetsPerZ","lp");
+      }
+
+      li->DrawLine(80,1,300,1);
+      l->Draw();
+    }
+    canv_bShape->SaveAs("../../figures/newFractionCalculation/bJetPbPbToPP_shapeCheck.pdf");
+  }
 
   TCanvas *canv_inclFraction = new TCanvas("canv_inclFraction","canv_inclFraction",700,700);
   canv_inclFraction->cd();
@@ -955,8 +1072,8 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   inclFraction_C2->Draw("same");
   inclFraction_C1->Draw("same");
   inclFraction_C4->Draw("same");
-  canv_inclFraction->SaveAs("./figures/inclJetPbPbToPP.pdf");
-  file_InclJetPbPbToPP = (TFile*) TFile::Open("./rootFiles/InclJetPbPbToPP/Data/histograms_InclJetPbPbToPP.root","recreate");
+  canv_inclFraction->SaveAs("../../figures/newFractionCalculation/inclJetPbPbToPP.pdf");
+  file_InclJetPbPbToPP = (TFile*) TFile::Open("../../rootFiles/InclJetPbPbToPP/Data/histograms_InclJetPbPbToPP.root","recreate");
   inclFraction_C4->Write();
   inclFraction_C3->Write();
   inclFraction_C2->Write();
@@ -999,7 +1116,7 @@ void newFractionCalculation(bool useDiJetNormalizationForPP = false,
   li->SetLineStyle(7);
   li->DrawLine(90,1,200,1);
   canv_R->SaveAs("./figures/doubleRatio.pdf");
-  file_DoubleRatio = (TFile*) TFile::Open("./rootFiles/DoubleRatio/Data/histograms_DoubleRatio.root","recreate");
+  file_DoubleRatio = (TFile*) TFile::Open("../../rootFiles/DoubleRatio/Data/histograms_DoubleRatio.root","recreate");
   R_C4->Write();
   R_C3->Write();
   R_C2->Write();

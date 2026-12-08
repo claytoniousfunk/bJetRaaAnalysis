@@ -1,13 +1,17 @@
 // b-jets per Z divided by inclusive jets per Z, both as PbPb/pp double ratios.
 //
-//   numerator    bFraction_C*  from calculateBJetsPerZ.cc, with BOTH b-jet
-//                corrections applied: the fake-ptRel (T3) subtraction in the
-//                purity fit, and Bayes unfolding, 1 iteration, on the
-//                variable-width b-jet response h_..._var_bJets.
-//   denominator  r_C*_r from calculateRAA.C, inclusive jets, Bayes unfolding,
-//                1 iteration, on the FINE 0-500 response, rebinned onto the
-//                coarse axis afterwards (useVariableBinResponse = false,
-//                outputOnVarAxis = true).
+//   numerator    bFraction_C*  from calculateBJetsPerZ.cc
+//   denominator  r_C*_r from calculateRAA.C, inclusive jets
+//
+// CURRENT CONFIGURATION (2026-09-29): neither side is unfolded. The b-jet side
+// has doBJetUnfolding = false and doFakePtRelSubtraction = true (a < 1% effect
+// on the purity, so the header below shows which was used); the inclusive
+// file (written 2026-09-25 16:56) is stitched, with no fake-jet subtraction and
+// no unfolding -- verified by rerunning calculateRAA.C in each configuration and
+// matching bin by bin. Rerunning calculateRAA.C with its current defaults
+// (fake subtraction and unfolding ON) would break that match.
+//
+// The notes below describe the earlier fully corrected version.
 //
 // WHY THE TWO SIDES ARE UNFOLDED DIFFERENTLY. They should not be, and this is a
 // known defect of the present figure. Unfolding the inclusive on the variable
@@ -180,7 +184,7 @@ void plotBOverInclusiveJetsPerZ()
 
   TLatex t; t.SetNDC(); t.SetTextFont(42);
   t.SetTextSize(0.034);
-  t.DrawLatex(0.17,0.945,"b jets vs inclusive jets, 1 unfolding iteration");
+  t.DrawLatex(0.17,0.945,"reco level; b jets: fake-p_{T}^{rel} subtracted, incl: no fake subtraction");
   c1->SaveAs("../../figures/JetsPerZ/bOverInclusiveJetsPerZ.pdf");
 
   // ---------------- figure 2: the two inputs, per class --------------------

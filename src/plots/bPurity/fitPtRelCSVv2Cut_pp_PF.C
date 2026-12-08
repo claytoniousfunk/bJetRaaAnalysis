@@ -32,12 +32,12 @@ const int wpSum = 2;   // the summary figure: CSVv2 > 0.90
 // the tagged jets (category 1 of the fail / pass split) as a one-category window
 Win passWin(const Win &X){
   Win P; P.sigma = X.sigma;
-  for(int j = 0; j < NPR; j++){
+  for(int j = 0; j < nPR; j++){
     P.d[0][j] = X.d[1][j];
     for(int F = 0; F < NF; F++){ P.t[F].n[0][j] = X.t[F].n[1][j]; P.t[F].e2[0][j] = X.t[F].e2[1][j]; }
   }
-  for(int F = 0; F < NF; F++){ for(int j = 0; j < NPR; j++) P.t[F].tot += P.t[F].n[0][j]; P.t[F].eps[0] = 1.; }
-  for(int j = 0; j < NPR; j++) P.nData += P.d[0][j];
+  for(int F = 0; F < NF; F++){ for(int j = 0; j < nPR; j++) P.t[F].tot += P.t[F].n[0][j]; P.t[F].eps[0] = 1.; }
+  for(int j = 0; j < nPR; j++) P.nData += P.d[0][j];
   P.truthB = P.t[0].tot/(P.t[0].tot + P.t[1].tot + P.t[2].tot);
   P.rc = P.t[1].tot/(P.t[1].tot + P.t[2].tot);
   return P;
@@ -46,11 +46,11 @@ Win passWin(const Win &X){
 
 void fitPtRelCSVv2Cut_pp_PF(double fitMax = 5.0){
   using namespace pcut;
-  nFit = (int)(fitMax/0.5 + 0.5);
+  nFit = (int)(fitMax/ptRelBW + 0.5);
   setJetCollection("PFJets"); initPlotStyle();
   TFile *fD = TFile::Open(Form("%s/%s", repo, dataName)), *fM = TFile::Open(Form("%s/%s", repo, mcName));
   if(!fD || !fM || fD->IsZombie() || fM->IsZombie()){ printf("ERROR: inputs\n"); return; }
-  const TString outDir = Form("%s/figures/bPurity/PFJets_pp/csvV2_2D/", repo), tag = Form("fit%g", fitMax);
+  const TString outDir = Form("%s/figures/bPurity/PFJets_pp/csvV2_2D/", repo), tag = Form("fit%g%s%s", fitMax, inputTag.Data(), fitEngineTag().Data());
   gSystem->mkdir(outDir, true);
   const Model &M1 = models[0];   // ptRel only, b vs light + c at PYTHIA's c share
 
@@ -90,10 +90,10 @@ void fitPtRelCSVv2Cut_pp_PF(double fitMax = 5.0){
       for(int w = 0; w < NW; w++){
         Win X = W[w]; double pd[KMAX][NPR];
         const double trAll = asimov(X, mult, pd);
-        for(int k = 0; k < K; k++) for(int j = 0; j < NPR; j++) X.d[k][j] = pd[k][j];
-        X.nData = 0.; for(int k = 0; k < K; k++) for(int j = 0; j < NPR; j++) X.nData += X.d[k][j];
+        for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++) X.d[k][j] = pd[k][j];
+        X.nData = 0.; for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++) X.nData += X.d[k][j];
         Win P = passWin(X);
-        double tb = 0., tt = 0.; for(int j = 0; j < NPR; j++){ tb += X.t[0].n[1][j]*mult[0][1]; for(int F = 0; F < NF; F++) tt += X.t[F].n[1][j]*mult[F][1]; }
+        double tb = 0., tt = 0.; for(int j = 0; j < nPR; j++){ tb += X.t[0].n[1][j]*mult[0][1]; for(int F = 0; F < NF; F++) tt += X.t[F].n[1][j]*mult[F][1]; }
         Result rT = fitWin(M1, P, P.d);
         const double corr = rT.pur*(P.nData/X.nData)/X.t[0].eps[1];
         printf("      %3.0f-%3.0f  %+.3f (truth %.3f) | %+.3f (truth %.3f)\n", wLo[w], wHi[w], rT.pur - tb/tt, tb/tt, corr - trAll, trAll);
@@ -156,14 +156,14 @@ void fitPtRelCSVv2Cut_pp_PF(double fitMax = 5.0){
       double mu[KMAX][NPR], va[KMAX][NPR], comp[NF][KMAX][NPR];
       const int nSave = nFit; expectAll(Rmed[p][w].par, mu, va, comp);
       double muIn = 0.; for(int j = 0; j < nSave; j++) muIn += mu[0][j];
-      nFit = NPR; expectAll(Rmed[p][w].par, mu, va, comp);
+      nFit = nPR; expectAll(Rmed[p][w].par, mu, va, comp);
       double muIn2 = 0.; for(int j = 0; j < nSave; j++) muIn2 += mu[0][j];
       nFit = nSave; const double rs = muIn/muIn2;   // normalised to the data inside the fit range, drawn over 0-5 GeV
-      TH1D *hd = new TH1D(Form("md%d_%d", p, w), "", NPR, 0., 5.), *ht = new TH1D(Form("mt%d_%d", p, w), "", NPR, 0., 5.), *hc[NF];
+      TH1D *hd = new TH1D(Form("md%d_%d", p, w), "", nPR, 0., 5.), *ht = new TH1D(Form("mt%d_%d", p, w), "", nPR, 0., 5.), *hc[NF];
       hd->SetDirectory(nullptr); ht->SetDirectory(nullptr);
-      for(int F = 0; F < NF; F++){ hc[F] = new TH1D(Form("mc%d_%d_%d", p, w, F), "", NPR, 0., 5.); hc[F]->SetDirectory(nullptr); }
+      for(int F = 0; F < NF; F++){ hc[F] = new TH1D(Form("mc%d_%d_%d", p, w, F), "", nPR, 0., 5.); hc[F]->SetDirectory(nullptr); }
       double ymax = 0.;
-      for(int j = 0; j < NPR; j++){
+      for(int j = 0; j < nPR; j++){
         const double d = Pmed[p][w].d[0][j];
         hd->SetBinContent(j + 1, 1e-3*d); hd->SetBinError(j + 1, 1e-3*sqrt(d));
         for(int F = 0; F < NF; F++) hc[F]->SetBinContent(j + 1, 1e-3*comp[F][0][j]*rs);
@@ -196,7 +196,7 @@ void fitPtRelCSVv2Cut_pp_PF(double fitMax = 5.0){
       TLine *u = new TLine(0., 1., 5., 1.); u->SetLineStyle(2); u->SetLineWidth(2); u->Draw();
       if(fitMax < 5.){ TLine *e2 = new TLine(fitMax, 0.6, fitMax, 1.4); e2->SetLineStyle(7); e2->SetLineWidth(3); e2->SetLineColor(kGray + 2); e2->Draw(); }
       TH1D *r = (TH1D*) ht->Clone(Form("mr%d_%d", p, w)); r->SetDirectory(nullptr);   // fit / data, data statistical error
-      for(int j = 1; j <= NPR; j++){
+      for(int j = 1; j <= nPR; j++){
         const double d = hd->GetBinContent(j);
         if(d > 0.){ r->SetBinContent(j, ht->GetBinContent(j)/d); r->SetBinError(j, ht->GetBinContent(j)/d*hd->GetBinError(j)/d); }
         else { r->SetBinContent(j, -999.); r->SetBinError(j, 0.); }
@@ -205,7 +205,7 @@ void fitPtRelCSVv2Cut_pp_PF(double fitMax = 5.0){
     }
     cv->cd(); TLatex a; a.SetNDC(); a.SetTextFont(42); a.SetTextSize(0.045);
     a.SetTextAlign(31); a.DrawLatex(1. - rm, 0.012, "muon #it{p}_{T}^{rel} (GeV)");
-    a.SetTextAngle(90); a.DrawLatex(0.016, 1. - tm, "10^{3} jets per 0.5 GeV"); a.DrawLatex(0.016, yS - 0.01, "fit / data");
+    a.SetTextAngle(90); a.DrawLatex(0.016, 1. - tm, Form("10^{3} jets per %g GeV", ptRelBW)); a.DrawLatex(0.016, yS - 0.01, "fit / data");
     g.cmsLabel(cv, "Internal", Form("pp (5.02 TeV),  CSVv2 > %.2f (%s)", wpCut[p], wpName[p]), 1.3);
     savePdfTight(cv, outDir + "cutFits_" + wpName[p] + "_" + tag + ".pdf");
   }

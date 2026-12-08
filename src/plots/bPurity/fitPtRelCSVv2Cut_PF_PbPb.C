@@ -18,7 +18,7 @@
 // TEMPLATES: the 2026-10-26 PYTHIA+HYDJET pThat-30 DiJet, BJet and MuJet scans (CSVv2 maps per flavor
 //   and slice), combined as the nominal PbPb fit does (caloJetBPurityFit_PbPb.h):
 //   SHAPES    (ptRel x pass/fail together) b flavor creation and g->bb from DiJet + BJet + MuJet, c from
-//             DiJet + MuJet, light u+d+s+g from DiJet + BJet + MuJet: each sample normalised to unit
+//             DiJet + MuJet, light u+d+s+g from DiJet only (since 2026-12-07; before: all three): each sample normalised to unit
 //             area, averaged with weights = its effective entries in the window
 //   FRACTIONS DiJet only: the natural g->bb share, the b fraction, the c share of the non-b jets
 //   Each combined shape is scaled to DiJet's yield of that flavor, so tag efficiencies come from the
@@ -51,7 +51,15 @@ const int NS = 3; const char *sName[NS] = {"DiJet", "BJet", "MuJet"};
 // flavor groups: b flavor creation, b from g->bb, c, light
 const int NG = 4;
 const std::vector<std::vector<const char*>> gMembers = {{"bJets"}, {"bGSJets"}, {"cJets"}, {"uJets", "dJets", "sJets", "gJets"}};
-const std::vector<std::vector<int>> gSamples = {{0, 1, 2}, {0, 1, 2}, {0, 2}, {0, 1, 2}};
+// samples entering each SHAPE, groups {b FC, b g->bb, c, light}; samples 0 / 1 / 2 = DiJet / BJet / MuJet.
+// LIGHT = DiJet ONLY since 2026-12-07 (user: the enriched samples' light jets are biased against the in-flight-decay muons
+// that dominate the dijet sample's); BJET_PH_LIGHT=all = all three (before)
+inline std::vector<std::vector<int>> defaultSamples(){
+  const char *e = std::getenv("BJET_PH_LIGHT");
+  const std::vector<int> light = (e && TString(e) == "all") ? std::vector<int>{0, 1, 2} : std::vector<int>{0};
+  return {{0, 1, 2}, {0, 1, 2}, {0, 2}, light};
+}
+std::vector<std::vector<int>> gSamples = defaultSamples();
 TFile *fS[NS] = {};
 
 struct Arr { double n[KMAX][NPR] = {}, e2[KMAX][NPR] = {}; double tot() const { double s = 0; for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++) s += n[k][j]; return s; }

@@ -44,6 +44,6 @@ void plotBJetChainSys_pp_PF(TString var = "_csvV2_2D")
     for(int s = 0; s < NS; s++){ TH1 *h = nullptr; f->GetObject(Form("%s_%s", steps[i].pre, stored[s]), h); P[i].src[s] = h; }
   }
   const TString dir = "../../figures/systematics/"; gSystem->mkdir(dir, true);
-  drawSysRow(4, P, NS, keys, labs, 80., 200., "pp #it{b} jets, chain steps",
+  drawSysRow(4, P, NS, keys, labs, 80., 300., "pp #it{b} jets, chain steps",
              "anti-#it{k}_{T} #it{R} = 0.4 PF jets,  #sqrt{#it{s}} = 5.02 TeV", dir + "bJetChainSys_PFJets_pp" + var + ".pdf");
 }

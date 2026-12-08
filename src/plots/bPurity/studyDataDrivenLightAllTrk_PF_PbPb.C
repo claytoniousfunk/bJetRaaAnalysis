@@ -29,7 +29,8 @@
 // leading track (for comparison), all reweighted; chi2/ndf; <pT> tracks vs target and
 // the target's effective entries (the light-muon statistics are thin per class).
 // Figure: figures/bPurity/PFJets_PbPb/dataDrivenLight/bPurity_allTrkLight_fit0to<edge>[_classTarget].pdf
-// Usage, from src/plots/bPurity/:  root -l -b -q 'studyDataDrivenLightAllTrk_PF_PbPb.C(5.0, true)'
+// 3rd arg: PF fit bin width (nominal 0.5 GeV; 0.1 = the scan binning, _bin0p1 in the name).
+// Usage, from src/plots/bPurity/:  root -l -b -q 'studyDataDrivenLightAllTrk_PF_PbPb.C(5.0, true, 0.5)'
 #include "RooMsgService.h"
 #include "TH3D.h"
 #include "TCanvas.h"
@@ -76,9 +77,10 @@ double mean3(TH1D *h, double hi = 3.){ double s = 0, n = 0; for(int i = 1; i <= 
 }
 using namespace dla;
 
-void studyDataDrivenLightAllTrk_PF_PbPb(double fitEdge = 5.0, bool target0to80 = true){
+void studyDataDrivenLightAllTrk_PF_PbPb(double fitEdge = 5.0, bool target0to80 = true, double fitBin = 0.5){
   setJetCollection("PFJets"); RooMsgService::instance().setGlobalKillBelow(RooFit::FATAL); initPlotStyle();
   fitEdgeFixed = fitEdge;   // kEdgeFixed: every fit below runs 0 to fitEdge
+  setFitBinPF(fitBin);      // PF fit binning (nominal 0.5 GeV; 0.1 = the scan binning)
   TFile *fD = TFile::Open(dataPathPbPb), *fT = TFile::Open(trkFile), *fL = TFile::Open(phLightFile); PHFiles ph;
   if(!fD || !fT || !fL || !openPH(ph)){ printf("ERROR: inputs\n"); return; }
   gSystem->mkdir(outDir, kTRUE);
@@ -157,5 +159,5 @@ void studyDataDrivenLightAllTrk_PF_PbPb(double fitEdge = 5.0, bool target0to80 =
     for(int v = 0; v < 3; v++){ dm[v] = new TH1D(Form("dm%d", v), "", 1, 0, 1); styleH(dm[v], hex[v], mk[v]); if(v == 0){ dm[v]->SetLineWidth(3); } lg->AddEntry(dm[v], lab[v], v == 0 ? "l" : "p"); } }
   lg->Draw();
   TLatex t; t.SetNDC(); t.SetTextFont(42); t.SetTextSize(0.032); t.DrawLatex(0.01, 0.94, Form("PbPb 5.02 TeV, anti-k_{T} R = 0.4 PF jets; fit 0-%g GeV", fitEdge));
-  savePdfTight(cv, Form("%s/bPurity_allTrkLight_fit0to%g%s.pdf", outDir, fitEdge, target0to80 ? "" : "_classTarget"));
+  savePdfTight(cv, Form("%s/bPurity_allTrkLight_fit0to%g%s%s.pdf", outDir, fitEdge, target0to80 ? "" : "_classTarget", fitBinTag().Data()));
 }

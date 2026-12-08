@@ -25,6 +25,7 @@
 //                         correlated.
 // Most ratios in this analysis are the second kind.
 
+#include <cmath>
 #include "TH1D.h"
 #include "TLine.h"
 #include "TPad.h"

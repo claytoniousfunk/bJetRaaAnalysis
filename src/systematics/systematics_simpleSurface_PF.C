@@ -35,6 +35,7 @@
 #define P2D_KMAX 25
 #include "systematics_CSVv2_2D_PF.C"   // csys2d::build, scaleFl, tRatio; includes the 2D fit macros
 #include "TRandom3.h"
+#include "../plots/bPurity/tvfChi2Fit.h"
 
 namespace ssurf {
 using namespace csys2d;
@@ -43,12 +44,25 @@ inline int initNCSV(){ const char *e = std::getenv("BJET_SS_NCSV"); const int n 
 const int NCSV = initNCSV();
 inline bool initPlain(){ const char *e = std::getenv("BJET_SS_LIKELIHOOD"); const TString v = e ? e : ""; if(v != "" && v != "plain"){ printf("ERROR: BJET_SS_LIKELIHOOD=%s (plain)\n", e); gSystem->Exit(1); } return v == "plain"; }
 const bool plainL = initPlain();
-inline TString csvTag(){ return (NCSV == 25 ? TString("") : TString::Format("_csv%d", NCSV)) + (plainL ? "_plain" : ""); }
+// BJET_SS_FREE=bc (2026-11-19, user): b AND c float, light = the rest (f_b and r = c / (c + light) free, the
+// fitPtRelCSVv2_2D_pp_PF.C freeR switch), outputs tagged _bcFree; default = f_b only, c / light at MC
+inline bool initBC(){ const char *e = std::getenv("BJET_SS_FREE"); const TString v = e ? e : ""; if(v != "" && v != "bc"){ printf("ERROR: BJET_SS_FREE=%s (bc)\n", e); gSystem->Exit(1); } return v == "bc"; }
+const bool bcFree = initBC();
+// BJET_SS_ENGINE=tvf (2026-11-30, user: "I think we go with TVirtual fitter"): the fit is the global chi2 through
+// TVirtualFitter + MIGRAD (tvfChi2Fit.h, fit2dHist.C pattern) with sigma^2 = data + the model cell's MC variance,
+// N and f_b free, empty data cells skipped, instead of the Poisson + Barlow-Beeston-lite likelihood; outputs tagged _tvf.
+// f_b only (c / light at MC); not combined with BJET_SS_FREE=bc or BJET_SS_LIKELIHOOD=plain.
+inline bool initTVF(){ const char *e = std::getenv("BJET_SS_ENGINE"); const TString v = e ? e : ""; if(v != "" && v != "tvf" && v != "minuit"){ printf("ERROR: BJET_SS_ENGINE=%s (tvf | minuit)\n", e); gSystem->Exit(1); } return v == "tvf"; }
+const bool tvfEng = initTVF();
+const Model mBC = {"bcFree", "simple surface, b and c free", false, false, false, true};
+inline const Model& ssModel(){ return bcFree ? mBC : models[1]; }
+inline TString csvTag(){ return (NCSV == 25 ? TString("") : TString::Format("_csv%d", NCSV)) + (plainL ? "_plain" : "") + (bcFree ? "_bcFree" : "") + (tvfEng ? "_tvf" : "") + ptBinTag(); }   // _7bins with BJET_PT_7BINS (2026-11-19)
 const int order[NSY] = {0, 4, 3, 2, 1};   // display: pp, 50-80 ... 0-10%
 inline void setUniform(){ K = NCSV; for(int k = 0; k < K; k++) catUp[k] = (k + 1.)/NCSV; catUp[K - 1] = 1.01; }
-struct Fit { double p = 0., e = 0., fb = 0., noMC = 0., chi2 = 0.; int nChi = 0, status = -1; };
+struct Fit { double p = 0., e = 0., fb = 0., efb = 0., r = 0., er = 0., dev = 0., noMC = 0., chi2 = 0.; int nChi = 0, status = -1; };
 // the simple fit of window X (a copy): data in cells without MC dropped; plainL: template errors zeroed -> plain Poisson
-Fit psimple(Win X, bool withChi2 = false){
+Fit psimple(Win X, bool withChi2 = false, const Model *Mf = nullptr){
+  const Model &M = Mf ? *Mf : ssModel();
   static Win Y; Y = X; Fit o;
   double sd = 0., kept = 0.;
   for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++){
@@ -59,12 +73,19 @@ Fit psimple(Win X, bool withChi2 = false){
   }
   o.noMC = sd > 0. ? o.noMC/sd : 0.;
   const double kAll = X.nData > 0. ? sd/X.nData : 1.;
-  Result r = fitWinMinuit(models[1], Y, Y.d);
-  o.fb = r.pur; o.p = r.pur*kAll; o.e = r.epur*kAll; o.status = r.status;
+  if(tvfEng){
+    if(bcFree || plainL || (Mf && Mf != &models[1])){ printf("ERROR: BJET_SS_ENGINE=tvf supports only the f_b-only nominal model\n"); gSystem->Exit(1); }
+    const tvf::R t = tvf::fit(Y, true);
+    o.fb = t.pur; o.efb = t.epur; o.p = t.pur*kAll; o.e = t.epur*kAll; o.status = t.status; o.r = Y.rc; o.dev = t.chi2;
+    if(withChi2){ o.chi2 = t.chi2; o.nChi = t.ndf; }   // the fit's own chi2 / ndf
+    return o;
+  }
+  Result r = fitWinMinuit(M, Y, Y.d);
+  o.fb = r.pur; o.efb = r.epur; o.p = r.pur*kAll; o.e = r.epur*kAll; o.status = r.status; o.r = r.par[1]; o.er = r.err[1]; o.dev = r.dev;
   if(withChi2){   // pulls with the template variance, from the templates' own errors
     static Win Z; Z = Y; for(int F = 0; F < NF; F++) for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++) Z.t[F].e2[k][j] = X.t[F].e2[k][j];
     static double mu[KMAX][NPR], va[KMAX][NPR];
-    cur = &models[1]; cw = &Z; cd = Z.d; Kf = K; expectAll(r.par, mu, va);
+    cur = &M; cw = &Z; cd = Z.d; Kf = K; expectAll(r.par, mu, va);
     for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++) if(mu[k][j] >= 5.){ o.chi2 += pow(Z.d[k][j] - mu[k][j], 2)/(mu[k][j] + va[k][j]); o.nChi++; }
   }
   return o;
@@ -99,7 +120,7 @@ void systematics_simpleSurface_PF(TString step = "nominal", int nToy = 200){
   setJetCollection("PFJets"); initPlotStyle();
   fDpp = TFile::Open(Form("%s/%s", repo, dataName)); fMpp = TFile::Open(Form("%s/%s", repo, mcName)); fDAA = TFile::Open(Form("%s/%s", repo, dataPbPb));
   for(int s = 0; s < NS; s++) fS[s] = TFile::Open(Form("%s/%s", repo, Form(phFmt, sName[s])));
-  TFile *f4pp = TFile::Open(Form("%s/rootFiles/systematics/bPuritySys_total_PFJets_pp_csvV2_2D.root", repo)), *f4AA = TFile::Open(Form("%s/rootFiles/systematics/bPuritySys_PFJets_PbPb_csvV2_2D.root", repo));
+  TFile *f4pp = TFile::Open(Form("%s/rootFiles/systematics/bPuritySys_total_PFJets_pp_csvV2_2D%s.root", repo, ptBinTag()[0] ? "7bins" : "")), *f4AA = TFile::Open(Form("%s/rootFiles/systematics/bPuritySys_PFJets_PbPb_csvV2_2D%s.root", repo, ptBinTag()[0] ? "7bins" : ""));
   if(!fDpp || !fMpp || !fDAA || !fS[0] || !fS[1] || !fS[2] || !f4pp || !f4AA){ printf("ERROR: inputs\n"); return; }
   const TString rootDir = Form("%s/rootFiles/systematics/simpleSurface/", repo), figDir = Form("%s/figures/systematics/bPurity/simpleSurface/", repo);
   gSystem->mkdir(rootDir, true); gSystem->mkdir(figDir, true);
@@ -162,30 +183,44 @@ void systematics_simpleSurface_PF(TString step = "nominal", int nToy = 200){
 
   // =================================================================== nominal
   if(step == "nominal"){
-    TH1D *hP[NSY], *hC[NSY], *h4[NSY];
+    TH1D *hP[NSY], *hC[NSY], *h4[NSY], *hR[NSY], *hRmc[NSY], *hFc[NSY], *hFl[NSY], *hFcMC[NSY], *hFlMC[NSY], *h1[NSY] = {}, *hC1[NSY] = {};
+    TFile *f1 = nullptr;
+    if(bcFree){ f1 = TFile::Open(rootDir + "simpleSurface_PF_nominal" + csvTag().ReplaceAll("_bcFree", "") + ".root"); if(!f1){ printf("ERROR: run the f_b-only nominal step first\n"); return; } }
     for(int sy = 0; sy < NSY; sy++){
       hP[sy] = book(Form("h_bPurity_%s", syTag[sy])); hC[sy] = book(Form("h_pull2_%s", syTag[sy]));
+      hR[sy] = book(Form("h_rc_%s", syTag[sy])); hRmc[sy] = book(Form("h_rcMC_%s", syTag[sy]));
+      hFc[sy] = book(Form("h_fc_%s", syTag[sy])); hFl[sy] = book(Form("h_fl_%s", syTag[sy])); hFcMC[sy] = book(Form("h_fcMC_%s", syTag[sy])); hFlMC[sy] = book(Form("h_flMC_%s", syTag[sy]));
+      if(bcFree){ h1[sy] = (TH1D*) f1->Get(Form("h_bPurity_%s", syTag[sy])); hC1[sy] = (TH1D*) f1->Get(Form("h_pull2_%s", syTag[sy])); if(!h1[sy] || !hC1[sy]){ printf("ERROR: f_b-only %s\n", syTag[sy]); return; } }
       h4[sy] = fromChain(f4pp, f4AA, "h_bPurity_nominal", sy, Form("h_bPurity4cat_%s", syTag[sy]), true);
       if(!h4[sy]){ printf("ERROR: 4-category nominal %s\n", syTag[sy]); return; }
     }
     for(int ix = 0; ix < NSY; ix++){
       const int sy = order[ix];
-      printf("\n==== %s: simple surface fit (%d x %d cells, f_b free, c / light at MC, %s)\n", syName[sy], K, nPR, plainL ? "plain Poisson" : "Poisson + template statistics");
+      printf("\n==== %s: simple surface fit (%d x %d cells, %s, %s)\n", syName[sy], K, nPR, bcFree ? "f_b and f_c free, light = rest" : "f_b free, c / light at MC", plainL ? "plain Poisson" : "Poisson + template statistics");
+      if(bcFree) printf("  window   | P (stat)        st | P f_b only | 4-cat HF  | f_b fit / MC   | f_c fit / MC   | f_l fit / MC   | r=c/(c+l) fit / MC  | pull^2/cells  (f_b only) | dev (f_b only - this) | Asimov\n");
+      else
       printf("  window   | P (stat)        st | 4-cat HistFactory | sum pull^2 / cells (fit >= 5) | data in cells without MC | c / (c + light) MC | Asimov fit - truth\n");
       for(int w = 0; w < NW; w++){
         static Win X; if(!build(sy, w, X)) return;
         const Fit f = psimple(X, true);
         hP[sy]->SetBinContent(w + 1, f.p); hP[sy]->SetBinError(w + 1, f.e); hC[sy]->SetBinContent(w + 1, f.nChi > 0 ? f.chi2/f.nChi : 0.);
+        const double rf = bcFree ? f.r : X.rc, fc = (1. - f.fb)*rf, fl = (1. - f.fb)*(1. - rf);
+        hR[sy]->SetBinContent(w + 1, rf); hR[sy]->SetBinError(w + 1, bcFree ? f.er : 0.); hRmc[sy]->SetBinContent(w + 1, X.rc);
+        hFc[sy]->SetBinContent(w + 1, fc); hFl[sy]->SetBinContent(w + 1, fl);
+        hFcMC[sy]->SetBinContent(w + 1, (1. - X.truthB)*X.rc); hFlMC[sy]->SetBinContent(w + 1, (1. - X.truthB)*(1. - X.rc));
         // Asimov: the templates at their true mixture and the data's size
         double one[NF][KMAX]; for(int F = 0; F < NF; F++) for(int k = 0; k < K; k++) one[F][k] = 1.;
         static Win A; A = X; double sd = 0.; for(int k = 0; k < K; k++) for(int j = 0; j < nPR; j++) sd += X.d[k][j];
         A.nData = sd; const double tr = asimov(A, one, A.d); const Fit fa = psimple(A);
-        printf("  %3.0f-%3.0f  | %.3f +- %.3f (%d) | %.3f +- %.3f    | %7.1f / %-4d = %.2f         | %.2f%%                    | %.3f              | %+.4f\n", wLo[w], wHi[w], f.p, f.e, f.status,
+        if(bcFree) printf("  %3.0f-%3.0f  | %.3f +- %.3f (%d) | %.3f      | %.3f     | %.3f / %.3f  | %.3f / %.3f  | %.3f / %.3f  | %.3f +- %.3f / %.3f | %.2f  (%.2f)        | %.1f (%+.1f) | %+.4f\n", wLo[w], wHi[w], f.p, f.e, f.status,
+               h1[sy]->GetBinContent(w + 1), h4[sy]->GetBinContent(w + 1), f.fb, X.truthB, fc, (1. - X.truthB)*X.rc, fl, (1. - X.truthB)*(1. - X.rc), f.r, f.er, X.rc,
+               f.nChi > 0 ? f.chi2/f.nChi : 0., hC1[sy]->GetBinContent(w + 1), f.dev, psimple(X, false, &models[1]).dev - f.dev, fa.fb - tr);
+        else printf("  %3.0f-%3.0f  | %.3f +- %.3f (%d) | %.3f +- %.3f    | %7.1f / %-4d = %.2f         | %.2f%%                    | %.3f              | %+.4f\n", wLo[w], wHi[w], f.p, f.e, f.status,
                h4[sy]->GetBinContent(w + 1), h4[sy]->GetBinError(w + 1), f.chi2, f.nChi, f.nChi > 0 ? f.chi2/f.nChi : 0., 100.*f.noMC, X.rc, fa.fb - tr);
       }
     }
-    TFile *fo = TFile::Open(outRoot, "RECREATE"); for(int sy = 0; sy < NSY; sy++){ hP[sy]->Write(); hC[sy]->Write(); h4[sy]->Write(); }
-    TNamed info("info", Form("simple surface fit of the b purity: %d CSVv2 x %d ptRel cells, f_b free, c / light at MC, %s; pp, C1..C4 = 0-10 ... 50-80%%", K, nPR, plainL ? "plain Poisson" : "Poisson + Barlow-Beeston lite")); info.Write(); fo->Close();
+    TFile *fo = TFile::Open(outRoot, "RECREATE"); for(int sy = 0; sy < NSY; sy++){ hP[sy]->Write(); hC[sy]->Write(); h4[sy]->Write(); hR[sy]->Write(); hRmc[sy]->Write(); hFc[sy]->Write(); hFl[sy]->Write(); hFcMC[sy]->Write(); hFlMC[sy]->Write(); }
+    TNamed info("info", Form("simple surface fit of the b purity: %d CSVv2 x %d ptRel cells, %s, %s; pp, C1..C4 = 0-10 ... 50-80%%", K, nPR, bcFree ? "f_b and f_c free, light = rest" : "f_b free, c / light at MC", plainL ? "plain Poisson" : "Poisson + Barlow-Beeston lite")); info.Write(); fo->Close();
 
     TCanvas *cv = new TCanvas("cvN", "", 2300, 1000);
     GridPads g = makeGridPads(cv, NSY, 2, 0.055, 0.01, 0.12, 0.075);
@@ -201,7 +236,8 @@ void systematics_simpleSurface_PF(TString step = "nominal", int nToy = 200){
       g.at(ix, 0)->cd();
       TH1F *fr = gPad->DrawFrame(80., 0.2, 300., 0.8); g.styleFrame(fr, ix, 0, 0.055);
       fr->GetYaxis()->SetLabelFont(43); fr->GetYaxis()->SetLabelSize(ix == 0 ? 34 : 0); fr->GetYaxis()->ChangeLabel(1, -1, 0.); fr->GetYaxis()->SetNdivisions(507);
-      styleH(h4[sy], hexData, markOpenCircle, 3.4); h4[sy]->SetLineWidth(3); h4[sy]->Draw("E1 X0 SAME");
+      if(!bcFree){ styleH(h4[sy], hexData, markOpenCircle, 3.4); h4[sy]->SetLineWidth(3); h4[sy]->Draw("E1 X0 SAME"); }   // b+c free: the two surface fits only (2026-11-19, user)
+      if(bcFree){ styleH(h1[sy], okabeHex[1], markFilledSquare, 2.0); h1[sy]->SetLineWidth(3); h1[sy]->Draw("E1 X0 SAME"); }
       styleH(hP[sy], okabeHex[5], markFilledCircle, 2.0); hP[sy]->SetLineWidth(3); hP[sy]->Draw("E1 X0 SAME");
       gPad->RedrawAxis();
       g.text(ix, 0, 0.10, syName[sy], 0.065, 62);
@@ -209,22 +245,30 @@ void systematics_simpleSurface_PF(TString step = "nominal", int nToy = 200){
         const double fL = gPad->GetLeftMargin(), fW = 1. - fL - gPad->GetRightMargin(), fT = 1. - gPad->GetTopMargin();
         TLegend *lg = new TLegend(fL + 0.04*fW, fT - 0.36, fL + fW, fT - 0.14);
         lg->SetBorderSize(0); lg->SetFillStyle(0); lg->SetTextFont(43); lg->SetTextSize(30);
-        lg->AddEntry(h4[sy], "4 categories (nominal)", "pe"); lg->AddEntry(hP[sy], "simple surface fit", "pe"); lg->Draw();
+        if(!bcFree) lg->AddEntry(h4[sy], "4 categories (nominal)", "pe");
+        if(bcFree){ lg->AddEntry(h1[sy], "surface, b free", "pe"); lg->AddEntry(hP[sy], "surface, b and c free", "pe"); }
+        else lg->AddEntry(hP[sy], "simple surface fit", "pe");
+        lg->Draw();
       }
       g.at(ix, 1)->cd();
-      TH1F *fb = gPad->DrawFrame(80., 0., 300., 1.15*cMax); g.styleFrame(fb, ix, 1, 0.055);
+      TH1F *fb = gPad->DrawFrame(80., 0., 300., bcFree ? 1.15 : 1.15*cMax); g.styleFrame(fb, ix, 1, 0.055);
       fb->GetXaxis()->SetLabelFont(43); fb->GetXaxis()->SetLabelSize(34); fb->GetYaxis()->SetLabelFont(43); fb->GetYaxis()->SetLabelSize(ix == 0 ? 34 : 0);
       fb->GetYaxis()->SetNdivisions(505); fb->GetXaxis()->SetTickLength(0.03*0.64/0.36);
       TLine *one = new TLine(80., 1., 300., 1.); one->SetLineStyle(2); one->SetLineColor(kGray + 2); one->SetLineWidth(2); one->Draw();
-      styleH(hC[sy], okabeHex[5], markFilledCircle, 2.0); hC[sy]->Draw("P X0 SAME");
+      if(bcFree){
+        styleH(hRmc[sy], hexData, markOpenSquare, 2.6); hRmc[sy]->Draw("P X0 SAME");
+        styleH(hR[sy], okabeHex[5], markFilledCircle, 2.0); hR[sy]->SetLineWidth(3); hR[sy]->Draw("E1 X0 SAME");
+        if(ix == 0){ TLegend *l2 = new TLegend(0.30, 0.30, 0.95, 0.55); l2->SetBorderSize(0); l2->SetFillStyle(0); l2->SetTextFont(43); l2->SetTextSize(28);
+          l2->AddEntry(hR[sy], "fitted", "pe"); l2->AddEntry(hRmc[sy], "simulation", "p"); l2->Draw(); }
+      } else { styleH(hC[sy], okabeHex[5], markFilledCircle, 2.0); hC[sy]->Draw("P X0 SAME"); }
       gPad->RedrawAxis();
     }
     cv->cd();
     { TLatex t; t.SetNDC(); t.SetTextFont(42); t.SetTextSize(0.040); t.SetTextAlign(21);
       t.DrawLatex(g.lm + (1. - g.lm - g.rm)/2., 0.018, "#it{p}_{T}^{jet} (GeV)");
       t.SetTextAngle(90); t.DrawLatex(0.016, split + 0.5*(1. - g.tm - split), "b purity of muon-tagged jets");
-      t.SetTextSize(0.030); t.DrawLatex(0.016, g.bm + 0.5*(split - g.bm), "#Sigma pull^{2} / cells"); }
-    g.cmsLabel(cv, "Internal", Form("pp, PbPb (5.02 TeV)   #it{p}_{T}^{rel} #times CSVv2, %d #times %d cells", K, nPR), 1.0);
+      t.SetTextSize(0.030); t.DrawLatex(0.016, g.bm + 0.5*(split - g.bm), bcFree ? "c / (c + light)" : "#Sigma pull^{2} / cells"); }
+    g.cmsLabel(cv, "Internal", Form("pp, PbPb (5.02 TeV)   #it{p}_{T}^{rel} #times CSVv2, %d #times %d cells%s", K, nPR, bcFree ? ", b and c free" : ""), 1.0);
     savePdfTight(cv, outFig);
     return;
   }

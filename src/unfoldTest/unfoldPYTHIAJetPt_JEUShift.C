@@ -25,9 +25,15 @@
 // built from the same jets, so the two are not independent and the unfolded
 // covariance is not propagated.
 //
+// Output  figures/unfoldTest/unfold_PYTHIA_caloJets_JEUShiftRatio.pdf
+//         rootFiles/JEU/unfold_PYTHIA_caloJets_JEUShift.root -- the spectra behind
+//         the ratios on the 5 GeV axis, named as the PbPb counterpart's but with
+//         no class suffix: reco_{nominal,up,down}, gen_{nominal,up,down}_N<n>
+//
 // Usage: root -l -b -q -e 'gSystem->Load("/home/clayton/Programs/RooUnfold/build/libRooUnfold.so");
 //                          gInterpreter->AddIncludePath("/home/clayton/Programs/RooUnfold/build");'
-//                     'unfoldPYTHIAJetPt_JEUShift.C+'
+//                     'unfoldPYTHIAJetPt_JEUShift.C+'            // calo
+//                     'unfoldPYTHIAJetPt_JEUShift.C+("PFJets")'  // plain PF, see scanFPF
 // Run from: src/unfoldTest/
 
 #if !(defined(__CINT__) || defined(__CLING__)) || defined(__ACLIC__)
@@ -44,6 +50,7 @@
 #include "TPad.h"
 #include "TLegend.h"
 #include "TLatex.h"
+#include "TNamed.h"
 #include <cstdio>
 
 namespace {
@@ -54,9 +61,25 @@ const char *scanF  = "PYTHIA_DiJet_caloJets_manualJEC_pThat-15_mu12_pTmu-15to999
 const char *respE  = "PYTHIA_DiJet_response_caloJets_PFflavor_manualJEC_evenEvents_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-10-1.root";
 const char *respO  = "PYTHIA_DiJet_response_caloJets_PFflavor_manualJEC_oddEvents_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-10-1.root";
 const char *outPdf = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/unfoldTest/unfold_PYTHIA_caloJets_JEUShiftRatio.pdf";
+const char *outRoot = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JEU/unfold_PYTHIA_caloJets_JEUShift.root";
+
+// coll = "PFJets" (argument): plain ak4PF, the pp reference of the calo-matched
+// PbPb chain. Response = the plain-PF PYTHIA response halves of 2026-08-03 (the
+// response calculateJetsPerZ.cc unfolds pp PF with). Reco spectra = the
+// 2026-10-06 calo-matched PYTHIA scan: no plain-PF PYTHIA scan carries the
+// JEUShift histograms (the 2026-02-25 one predates them). Both use
+// Spring18_ppRef5TeV_V6_MC_Uncertainty_AK4PF; only the shifted/nominal ratio
+// is used downstream.
+const char *scanFPF = "PYTHIA_DiJet_manualJEC_caloJetMatched_pThat-15_mu12_pTmu-15to999_tight_vzReweight_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_WDecayFilter_genMuTagFix_2026-10-6.root";
+const char *respEPF = "PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-8-3_evenEvents.root";
+const char *respOPF = "PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-8-3_oddEvents.root";
+const char *outPdfPF  = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/unfoldTest/unfold_PYTHIA_PFJets_JEUShiftRatio.pdf";
+const char *outRootPF = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JEU/unfold_PYTHIA_PFJets_JEUShift.root";
 
 const double recoFloor = 50.;
-const int    nIterNominal = 2, nIterMax = 4;
+// gen_*_N<n> are stored up to nIterMax for consumers that read them at their
+// own N (bJetsPerZSys_caloJets_PbPb.C); 10 covers every closure optimum so far
+const int    nIterNominal = 2, nIterMax = 10;
 const double xLo = 50., xHi = 400.;
 
 // wide bins for the ratios; every edge on the 5 GeV grid
@@ -100,9 +123,11 @@ TH1D* wideRatio(TH1D *num, TH1D *den, const char *name)
 
 } // namespace
 
-void unfoldPYTHIAJetPt_JEUShift()
+void unfoldPYTHIAJetPt_JEUShift(TString coll = "caloJets")
 {
   initPlotStyle();
+  if(coll == "PFJets"){ scanF = scanFPF; respE = respEPF; respO = respOPF; outPdf = outPdfPF; outRoot = outRootPF; }
+  else if(coll != "caloJets"){ printf("ERROR: coll is caloJets or PFJets\n"); return; }
   TFile *fe = TFile::Open(Form("%s/%s%s", repo, mcDir, respE));
   TFile *fo = TFile::Open(Form("%s/%s%s", repo, mcDir, respO));
   TFile *fs = TFile::Open(Form("%s/%s%s", repo, mcDir, scanF));
@@ -142,6 +167,17 @@ void unfoldPYTHIAJetPt_JEUShift()
     }
   }
 
+  gSystem->mkdir(gSystem->DirName(outRoot), kTRUE);
+  TFile *fout = TFile::Open(outRoot, "recreate");
+  const char *varOut[3] = {"nominal", "up", "down"};
+  for(int v = 0; v < 3; v++){
+    reco[v]->Write(Form("reco_%s", varOut[v]));
+    for(int n = 1; n <= nIterMax; n++) gen[v][n]->Write(Form("gen_%s_N%d", varOut[v], n));
+  }
+  TNamed("inputs", Form("reco %s; response %s + %s", scanF, respE, respO)).Write();
+  fout->Close();
+  printf("wrote %s\n", outRoot);
+
   // iteration dependence, printed
   printf("\nshifted/nominal in wide bins (reco | gen N=1..4)\n pT-bin    up: reco   N1     N2     N3     N4    | down: reco   N1     N2     N3     N4\n");
   TH1D *rReco[2], *rGen[2][nIterMax + 1];
@@ -153,7 +189,7 @@ void unfoldPYTHIAJetPt_JEUShift()
     printf("%4.0f-%-4.0f", wideEdges[b-1], wideEdges[b]);
     for(int s = 0; s < 2; s++){
       printf("   %.3f", rReco[s]->GetBinContent(b));
-      for(int n = 1; n <= nIterMax; n++) printf(" %.3f", rGen[s][n]->GetBinContent(b));
+      for(int n = 1; n <= 4; n++) printf(" %.3f", rGen[s][n]->GetBinContent(b));
       printf("  |");
     }
     printf("\n");
@@ -182,7 +218,7 @@ void unfoldPYTHIAJetPt_JEUShift()
   leg->AddEntry(gD, "Unfolded JEU down", "lp");
   leg->Draw();
   TLatex t; t.SetNDC(); t.SetTextSize(0.05);
-  t.DrawLatex(0.20, 0.18, "PYTHIA8 calo jets, inclusive");
+  t.DrawLatex(0.20, 0.18, coll == "PFJets" ? "PYTHIA8 PF jets, inclusive" : "PYTHIA8 calo jets, inclusive");
   t.SetTextSize(0.042);
   t.DrawLatex(0.20, 0.11, Form("Bayes, %d iterations", nIterNominal));
 

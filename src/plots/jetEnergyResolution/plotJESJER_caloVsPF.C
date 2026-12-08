@@ -28,6 +28,12 @@
 //                                 mu on top, sigma below, calo and PF overlaid
 //   JESJER_caloVsPF_allCent.pdf   2x2 overview: mu and sigma for each
 //                                 collection, pp and all four classes overlaid
+//   JESJER_caloJets_allCent.pdf   calo only: mu on top, sigma below, pp and
+//                                 all four classes overlaid (for calo decks)
+//   JESJER_caloJets_simple.pdf    calo only, for talks: no title, axis titles
+//                                 "scale"/"resolution", jet type and eta on
+//                                 the canvas
+//   JESJER_PFJets_simple.pdf      the same for PF jets (for PF decks)
 //
 // Usage: root -l -b -q 'plotJESJER_caloVsPF.C'
 // Run from: src/plots/jetEnergyResolution/
@@ -242,6 +248,159 @@ void plotJESJER_caloVsPF()
     leg->Draw();
 
     cv->SaveAs(Form("%sJESJER_caloVsPF_allCent.pdf", outDir));
+    delete cv;
+  }
+
+  // ---- calo only: mu on top, sigma below, pp and all classes ---------------
+  // For the calo-jet presentations, which must not show PF jets beside calo.
+  // Own y ranges from the five calo histograms, so the calo spread is legible.
+  {
+    double cMuLo, cMuHi, cSLo, cSHi;
+    yRange(mu[0],  NCls, 0.10, 0.45, cMuLo, cMuHi);
+    cMuLo = TMath::Min(cMuLo, 0.985); cMuHi = TMath::Max(cMuHi, 1.015);
+    yRange(sig[0], NCls, 0.10, 0.15, cSLo, cSHi);
+    cSLo = TMath::Max(cSLo, 0.);
+
+    TCanvas *cv = new TCanvas("c_calo", "", 700, 800);
+    TPad *pTop = new TPad("pTop_calo", "", 0, 0.50, 1, 1);
+    TPad *pBot = new TPad("pBot_calo", "", 0, 0,    1, 0.50);
+    pTop->SetLeftMargin(0.17); pTop->SetRightMargin(0.05); pTop->SetTopMargin(0.12); pTop->SetBottomMargin(0.02);
+    pBot->SetLeftMargin(0.17); pBot->SetRightMargin(0.05); pBot->SetTopMargin(0.02); pBot->SetBottomMargin(0.19);
+    pTop->Draw(); pBot->Draw();
+
+    // pp as an open square so it reads as the reference
+    auto mark = [](int c){ return c == 0 ? markOpenSquare : markFilledCircle; };
+
+    TLegend *leg = makeLegend(0.62, 0.48, 0.94, 0.86, 0.055);
+    for(int row = 0; row < 2; row++){
+      (row ? pBot : pTop)->cd();
+      for(int c = 0; c < NCls; c++){
+        TH1D *h = (TH1D*) (row ? sig[0][c] : mu[0][c])->Clone(Form("calo_%d_%d", row, c));
+        styleH(h, okabeHex[clsColor[c]], mark(c), 0.9);
+        if(c == 0){
+          styleFrame(h, row ? sigTitle : muTitle, row ? cSLo : cMuLo, row ? cSHi : cMuHi, row == 1, 1.25);
+          h->Draw("E1");
+          if(!row){
+            TLine one; one.SetLineStyle(7); one.SetLineColor(kGray + 2);
+            one.DrawLine(xMin, 1., h->GetXaxis()->GetXmax(), 1.);
+          }
+        }
+        h->Draw("E1 same");
+        if(!row) leg->AddEntry(h, clsLabel[c], "lp");
+      }
+    }
+    pTop->cd();
+    leg->Draw();
+    TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.055);
+    la.DrawLatex(0.17, 0.91, "Calo jets, inclusive: PYTHIA (pp), PYTHIA+HYDJET (PbPb)");
+
+    savePdfTight(cv, Form("%sJESJER_caloJets_allCent.pdf", outDir));
+    delete cv;
+  }
+
+  // ---- calo only, simplified: pp, 0-10% and 50-80% ---------------------------
+  // For talks: no title, three classes, plain axis titles. Same y ranges as
+  // the full calo figure so the two can be compared.
+  {
+    double cMuLo, cMuHi, cSLo, cSHi;
+    yRange(mu[0],  NCls, 0.10, 0.45, cMuLo, cMuHi);
+    cMuLo = TMath::Min(cMuLo, 0.985); cMuHi = TMath::Max(cMuHi, 1.015);
+    yRange(sig[0], NCls, 0.10, 0.15, cSLo, cSHi);
+    cSLo = TMath::Max(cSLo, 0.);
+
+    const int   nShow = NCls;
+    const int   show[nShow] = {0, 1, 2, 3, 4};   // pp and all four classes
+
+    TCanvas *cv = new TCanvas("c_calo_simple", "", 700, 800);
+    TPad *pTop = new TPad("pTop_calo_s", "", 0, 0.50, 1, 1);
+    TPad *pBot = new TPad("pBot_calo_s", "", 0, 0,    1, 0.50);
+    pTop->SetLeftMargin(0.17); pTop->SetRightMargin(0.05); pTop->SetTopMargin(0.10); pTop->SetBottomMargin(0.02);
+    pBot->SetLeftMargin(0.17); pBot->SetRightMargin(0.05); pBot->SetTopMargin(0.02); pBot->SetBottomMargin(0.19);
+    pTop->Draw(); pBot->Draw();
+
+    auto mark = [](int c){ return c == 0 ? markOpenSquare : markFilledCircle; };
+
+    TLegend *leg = makeLegend(0.66, 0.50, 0.94, 0.90, 0.060);
+    for(int row = 0; row < 2; row++){
+      (row ? pBot : pTop)->cd();
+      for(int i = 0; i < nShow; i++){
+        int c = show[i];
+        TH1D *h = (TH1D*) (row ? sig[0][c] : mu[0][c])->Clone(Form("calos_%d_%d", row, c));
+        styleH(h, okabeHex[clsColor[c]], mark(c), 1.0);
+        if(i == 0){
+          styleFrame(h, row ? "resolution" : "scale", row ? cSLo : cMuLo, row ? cSHi : cMuHi, row == 1, 1.25);
+          h->GetYaxis()->SetTitleOffset(1.1);
+          h->Draw("E1");
+          if(!row){
+            TLine one; one.SetLineStyle(7); one.SetLineColor(kGray + 2);
+            one.DrawLine(xMin, 1., h->GetXaxis()->GetXmax(), 1.);
+          }
+        }
+        h->Draw("E1 same");
+        if(!row) leg->AddEntry(h, clsLabel[c], "lp");
+      }
+    }
+    pTop->cd();
+    leg->Draw();
+    TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.060);
+    la.DrawLatex(0.21, 0.88, "anti-#it{k}_{T} #it{R} = 0.4 calo jets");
+    la.DrawLatex(0.21, 0.81, "|#it{#eta}^{jet}| < 1.6");
+    la.SetTextFont(62); la.SetTextSize(0.050); la.DrawLatex(0.17, 0.93, "CMS Internal");
+
+    savePdfTight(cv, Form("%sJESJER_caloJets_simple.pdf", outDir));
+    delete cv;
+  }
+
+  // ---- PF only, simplified: pp, 0-10% and 50-80% ---------------------------
+  // For talks: no title, three classes, plain axis titles. Same y ranges as
+  // the calo simple figure so the two can be compared.
+  {
+    double cMuLo, cMuHi, cSLo, cSHi;
+    yRange(mu[1],  NCls, 0.10, 0.45, cMuLo, cMuHi);
+    cMuLo = TMath::Min(cMuLo, 0.985); cMuHi = TMath::Max(cMuHi, 1.015);
+    yRange(sig[1], NCls, 0.10, 0.15, cSLo, cSHi);
+    cSLo = TMath::Max(cSLo, 0.);
+
+    const int   nShow = NCls;
+    const int   show[nShow] = {0, 1, 2, 3, 4};   // pp and all four classes
+
+    TCanvas *cv = new TCanvas("c_pf_simple", "", 700, 800);
+    TPad *pTop = new TPad("pTop_pf_s", "", 0, 0.50, 1, 1);
+    TPad *pBot = new TPad("pBot_pf_s", "", 0, 0,    1, 0.50);
+    pTop->SetLeftMargin(0.17); pTop->SetRightMargin(0.05); pTop->SetTopMargin(0.10); pTop->SetBottomMargin(0.02);
+    pBot->SetLeftMargin(0.17); pBot->SetRightMargin(0.05); pBot->SetTopMargin(0.02); pBot->SetBottomMargin(0.19);
+    pTop->Draw(); pBot->Draw();
+
+    auto mark = [](int c){ return c == 0 ? markOpenSquare : markFilledCircle; };
+
+    TLegend *leg = makeLegend(0.66, 0.50, 0.94, 0.90, 0.060);
+    for(int row = 0; row < 2; row++){
+      (row ? pBot : pTop)->cd();
+      for(int i = 0; i < nShow; i++){
+        int c = show[i];
+        TH1D *h = (TH1D*) (row ? sig[1][c] : mu[1][c])->Clone(Form("pfs_%d_%d", row, c));
+        styleH(h, okabeHex[clsColor[c]], mark(c), 1.0);
+        if(i == 0){
+          styleFrame(h, row ? "resolution" : "scale", row ? cSLo : cMuLo, row ? cSHi : cMuHi, row == 1, 1.25);
+          h->GetYaxis()->SetTitleOffset(1.1);
+          h->Draw("E1");
+          if(!row){
+            TLine one; one.SetLineStyle(7); one.SetLineColor(kGray + 2);
+            one.DrawLine(xMin, 1., h->GetXaxis()->GetXmax(), 1.);
+          }
+        }
+        h->Draw("E1 same");
+        if(!row) leg->AddEntry(h, clsLabel[c], "lp");
+      }
+    }
+    pTop->cd();
+    leg->Draw();
+    TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.060);
+    la.DrawLatex(0.21, 0.88, "anti-#it{k}_{T} #it{R} = 0.4 PF jets");
+    la.DrawLatex(0.21, 0.81, "|#it{#eta}^{jet}| < 1.6");
+    la.SetTextFont(62); la.SetTextSize(0.050); la.DrawLatex(0.17, 0.93, "CMS Internal");
+
+    savePdfTight(cv, Form("%sJESJER_PFJets_simple.pdf", outDir));
     delete cv;
   }
 

@@ -1,0 +1,15 @@
+# calo jet trigger thresholds from deriveTriggerThresholds_caloJets.C
+# criterion: flat within 2 sigma of 0.98 of the plateau, upward
+# pp values are RELATIVE: no absolute pp reference exists in these files
+# system class trigger reference threshold plateau
+pp inclusive Jet80 Jet60 70 6.421749
+pp inclusive Jet100 Jet80 90 1.003765
+# pp Jet60 has no measured absolute threshold; mutual-flatness floor 90 GeV
+PbPb 0to10pct Jet80 Jet60 110 0.525026
+PbPb 0to10pct Jet100 Jet80 140 0.993555
+PbPb 10to30pct Jet80 Jet60 100 0.530561
+PbPb 10to30pct Jet100 Jet80 125 0.995118
+PbPb 30to50pct Jet80 Jet60 90 0.528734
+PbPb 30to50pct Jet100 Jet80 120 0.994846
+PbPb 50to80pct Jet80 Jet60 85 0.530564
+PbPb 50to80pct Jet100 Jet80 115 0.995385

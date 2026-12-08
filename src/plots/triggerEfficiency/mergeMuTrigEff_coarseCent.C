@@ -14,6 +14,7 @@
 // class is the binomial efficiency of that class.
 //
 // Usage: root -l -b -q mergeMuTrigEff_coarseCent.C
+//        root -l -b -q 'mergeMuTrigEff_coarseCent.C("<scan>.root","<out>.root","<label>")'
 
 #include "TFile.h"
 #include "TH1D.h"
@@ -23,16 +24,24 @@
 #include <string>
 #include <cstdio>
 
-void mergeMuTrigEff_coarseCent()
+// Arguments: a comma-separated list of scan files (ultraFine centrality) and the
+// output name under rootFiles/triggerEfficiency/. Defaults reproduce the
+// MinBias Parts 1-4 merge of 2026-09-21. The sample label goes into the titles.
+void mergeMuTrigEff_coarseCent(const char *fileList =
+    "PbPb_MinBias_Part1_caloJets_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-19_ultraFineCentBins.root,"
+    "PbPb_MinBias_Part2_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-20_ultraFineCentBins.root,"
+    "PbPb_MinBias_Part3_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-21_ultraFineCentBins.root,"
+    "PbPb_MinBias_Part4_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-21_ultraFineCentBins.root",
+  const char *outName = "PbPb_MinBias_Parts1-4_muTrigEff_nominalCentBins_2026-9-21.root",
+  const char *sampleLabel = "MinBias Parts 1-4")
 {
   const std::string dir = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PbPb/";
-  const std::vector<std::string> files = {
-    "PbPb_MinBias_Part1_caloJets_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-19_ultraFineCentBins.root",
-    "PbPb_MinBias_Part2_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-20_ultraFineCentBins.root",
-    "PbPb_MinBias_Part3_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-21_ultraFineCentBins.root",
-    "PbPb_MinBias_Part4_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-21_ultraFineCentBins.root"};
+  std::vector<std::string> files;
+  { std::string all = fileList, item; size_t pos = 0;
+    while ((pos = all.find(',')) != std::string::npos) { files.push_back(all.substr(0, pos)); all.erase(0, pos + 1); }
+    if (!all.empty()) files.push_back(all); }
   const std::string outDir  = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/triggerEfficiency/";
-  const std::string outFile = outDir + "PbPb_MinBias_Parts1-4_muTrigEff_nominalCentBins_2026-9-21.root";
+  const std::string outFile = outDir + outName;
 
   const int nClass = 5;
   const int sliceLo[nClass] = {1, 1, 3, 7, 11};
@@ -61,7 +70,7 @@ void mergeMuTrigEff_coarseCent()
           if (!sum) {
             sum = (TH2D*) h->Clone(Form("%s_C%d", n.c_str(), c));
             sum->SetDirectory(nullptr);
-            sum->SetTitle(Form("%s, %s, MinBias Parts 1-4", n.c_str(), label[c]));
+            sum->SetTitle(Form("%s, %s, %s", n.c_str(), label[c], sampleLabel));
           } else sum->Add(h);
         }
       out.cd(); sum->Write();

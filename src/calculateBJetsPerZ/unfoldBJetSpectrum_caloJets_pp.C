@@ -391,7 +391,7 @@ void unfoldBJetSpectrum_caloJets_pp(const char *coll = "")
     TH1D *U = unfoldN(pd, nIterOpt, "ubUn");   // density
     printf("unfolding bias: closure tilt k = %+.3f, unfolded / true:", kD);
     for(int i = 1; i <= NPt; i++){ const double t = tt->GetBinContent(i)/tt->GetBinWidth(i); const double r = t > 0. ? U->GetBinContent(i)/t : 0.;
-      uBias->SetBinContent(i, (t > 0. && bReportedBin(ptEdges[i-1], ptEdges[i])) ? fabs(r - 1.) : 0.); if(ptEdges[i-1] >= 80. && ptEdges[i] <= 200.) printf("  %.3f", r); }
+      uBias->SetBinContent(i, (t > 0. && bReportedBin(ptEdges[i-1], ptEdges[i])) ? fabs(r - 1.) : 0.); if(ptEdges[i-1] >= 80. && ptEdges[i] <= bReportHi() + 1e-6) printf("  %.3f", r); }
     printf("\n");
     delete P; delete pd; delete tt; delete U;
   }
@@ -539,7 +539,7 @@ void unfoldBJetSpectrum_caloJets_pp(const char *coll = "")
   uStat->Write(); uTot->Write(); uPur->Write(); uJEU->Write(); uIter->Write(); uTurn->Write(); uID->Write(); uPrior->Write(); uFloor->Write();
   { TVectorD kv(1); kv[0] = priorTilt; kv.Write("priorTilt"); } uResp->Write(); uRespM->Write(); hToyVals->Write(); hNeff->Write(); hRelE->Write();
   for(int s = 0; s < NSrc; s++) uSrc[s]->Write();
-  respT->Write();
+  respT->Write(); { TH1D *tw = (TH1D*) truthMC->Clone("h_response_truthMC"); tw->Write(); }   // gen totals before the floor (row normalization of the response figure)
   TNamed info("info", Form("pp calo jets: b-jet spectrum (muon-tagged x purity) unfolded with %s (PYTHIA calo, PF flavor, "
                             "even+odd 2026-10-01), Bayes N = %d (unfoldClosureTest min MSE), reco floor %.0f GeV, matched jets "
                             "only. Syst: purity sources propagated through the unfolding (+/- shift), spectrum JEU at gen level, "
@@ -576,16 +576,24 @@ void unfoldBJetSpectrum_caloJets_pp(const char *coll = "")
     pr->GetXaxis()->SetLabelSize(0.036); pr->GetYaxis()->SetLabelSize(0.036);
     pr->GetXaxis()->SetTitleSize(0.045); pr->GetYaxis()->SetTitleSize(0.045); pr->GetZaxis()->SetTitleSize(0.042);
     pr->GetXaxis()->SetTitleOffset(1.55); pr->GetYaxis()->SetTitleOffset(1.85); pr->GetZaxis()->SetTitleOffset(1.1);
-    pr->SetMinimum(0.); pr->SetMaximum(1.);
-    pr->SetMarkerSize(1.2); gStyle->SetPaintTextFormat(".2f");
-    pr->Draw("COLZ TEXT");
+    // colour scale to the largest probability, not 1 (2026-12-04, user: hard to read); numbers white on
+    // the dark lower third of the palette, black above
+    const double zMax = TMath::Max(0.1, 0.1*TMath::Ceil(10.*pr->GetMaximum() + 1e-6));
+    pr->SetMinimum(0.); pr->SetMaximum(zMax);
+    gStyle->SetPaintTextFormat(".2f");
+    pr->Draw("COLZ");
+    TH2D *tLo = (TH2D*) pr->Clone("probTxtLo"), *tHi = (TH2D*) pr->Clone("probTxtHi");
+    for(int ix = 1; ix <= nR; ix++) for(int iy = 1; iy <= nR; iy++){
+      const double v = pr->GetBinContent(ix, iy);
+      if(v < 0.45*zMax) tHi->SetBinContent(ix, iy, 0.); else tLo->SetBinContent(ix, iy, 0.);
+    }
+    tLo->SetMarkerSize(1.2); tLo->SetMarkerColor(kWhite); tHi->SetMarkerSize(1.2); tHi->SetMarkerColor(kBlack);
+    tLo->Draw("TEXT SAME"); tHi->Draw("TEXT SAME");
     // reco floor sits on a bin edge: index of the first reco bin at or above it
     double xFloor = 0.; for(int i = 0; i <= nR; i++) if(respT->GetXaxis()->GetBinLowEdge(i + 1) <= recoFloor + 1e-6) xFloor = i;
-    TLine *lf = new TLine(xFloor, 0, xFloor, nR); lf->SetLineColor(kRed+1); lf->SetLineWidth(3); lf->SetLineStyle(2); lf->Draw();
+    TLine *lf = new TLine(xFloor, 0, xFloor, nR); lf->SetLineColor(kRed+1); lf->SetLineWidth(3); lf->SetLineStyle(2);   // floor line not drawn since 2026-12-04 (user)
     TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.036);
     la.DrawLatex(0.17, 0.945, Form("PYTHIA, pp 5.02 TeV, %s: muon-tagged b-jet response", collLabel()));
-    la.SetTextSize(0.030); la.SetTextColor(kRed+1);
-    la.DrawLatex(0.17, 0.90, Form("dashed: reco floor %.0f GeV (jets reconstructed below it are misses)", recoFloor));
     savePdfTight(c, Form("%s/unfold_%s_pp_response%s.pdf", figDir, collTag(), purVar()));
     delete c;
   }

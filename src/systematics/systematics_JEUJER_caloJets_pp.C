@@ -19,7 +19,8 @@
 // PF-sized shifts, not a calo-specific JEU/JER. Fixing that needs the calo
 // uncertainty/resolution in the scan and a rescan.
 //
-// Other settings nominal: fit 0-5 GeV, bGS share + 0.175, c-multiplier 1.0.
+// Other settings nominal: fit 0 to the light+c 0.98 quantile of the NOMINAL
+// templates (purity over 0-5 GeV), bGS share + 0.175, c-multiplier 1.0.
 // Fit, templates and inputs: headers/functions/caloJetBPurityFit_pp.h.
 //
 // Output:
@@ -46,7 +47,7 @@
 #include "../../headers/plotting/ratioPanel.h"
 #include "../../headers/functions/caloJetBPurityFit_pp.h"
 
-const double gsShiftNominal = 0.175;
+double gsShiftNominal = 0.175;   // set from bGSShiftNominal() after setJetCollection
 
 // Systematics are evaluated in every window, underflow (50-80 GeV) included,
 // since the unfolding needs them there too; windows without enough data (see
@@ -70,9 +71,11 @@ TH1D* purityVsPt(TFile *fD, TFile *fM, int tplIdx, const char *name, const char 
     TH1D *d05 = range05(projWin(fD, hName, lo, hi), Form("d05_%d_%d", tplIdx, i));
     if(!fittable(d05)) continue;   // left empty
     Tpl t = buildTemplates(fM, lo, hi, 1.0, tplIdx);
+    // upper fit edge from the nominal templates, fixed across the variants
+    const double hiN = lightTailEdge(tplIdx == 0 ? t : buildTemplates(fM, lo, hi));
     TH1D *b = bWithGS(t, TMath::Min(1., t.fGSnat + gsShiftNominal));
-    FitRes r = doFit(d05, {b, t.lc});
-    h->SetBinContent(i+1, r.fb); h->SetBinError(i+1, r.efb);
+    double e, p = purityNominal(d05, b, t, fitLo, hiN, &e);
+    h->SetBinContent(i+1, p); h->SetBinError(i+1, e);
   }
   return h;
 }
@@ -111,7 +114,7 @@ void drawSys(TH1D *nom, std::vector<TH1D*> vars, std::vector<const char*> varLab
   }
   hN->Draw("E1 same"); leg->Draw();
   TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.046);
-  la.DrawLatex(0.21, 0.84, "pp 5.02 TeV, calo jets");
+  la.DrawLatex(0.21, 0.84, Form("pp 5.02 TeV, %s", collLabel()));
   la.SetTextSize(0.038);
   la.DrawLatex(0.21, 0.78, "2-template #it{p}_{T}^{rel} fit");
   la.SetTextSize(0.032); la.SetTextColor(kGray+2);
@@ -149,8 +152,13 @@ void drawSys(TH1D *nom, std::vector<TH1D*> vars, std::vector<const char*> varLab
   delete c;
 }
 
-void systematics_JEUJER_caloJets_pp()
+// coll: jet collection (jetCollectionInputs.h; "" = BJET_JETCOLL env or caloJets);
+// outputs carry collTag() in place of caloJets
+void systematics_JEUJER_caloJets_pp(const char *coll = "")
 {
+  setJetCollection(coll);
+  gsShiftNominal = bGSShiftNominal();
+  if(!dataPath[0] || !mcPath[0]){ printf("ERROR: the %s collection has no pp data / template scan\n", collTag()); return; }
   initPlotStyle();
   RooMsgService::instance().setGlobalKillBelow(RooFit::WARNING);
   gSystem->mkdir(outDir, kTRUE); gSystem->mkdir(figDir, kTRUE);
@@ -187,19 +195,19 @@ void systematics_JEUJER_caloJets_pp()
            100*dUp->GetBinContent(i), 100*dDown->GetBinContent(i), 100*sj, 100*sr);
   }
 
-  TString note = Form("pp calo jets, 2-template ptRel fit %.0f-%.0f GeV, bGS share + %.3f, c-multiplier 1.0; data unchanged, "
+  TString note = Form("pp calo jets, 2-template ptRel fit %.0f GeV to the light+c %.2f quantile of the nominal templates (purity over 0-%.0f GeV), bGS share + %.3f, c-multiplier 1.0; data unchanged, "
                       "MC templates in varied jet pT (PYTHIA_scan.C _T1/_T2/_T3). CAVEAT: the MC shifts use the AK4PF JEU "
                       "uncertainty and PF JER parametrisation for calo jets. data: %s  MC: %s",
-                      fitLo, fitHi, gsShiftNominal, gSystem->BaseName(dataPath), gSystem->BaseName(mcPath));
-  { TFile *fo = TFile::Open(Form("%s/bPuritySys_JEU_caloJets_pp.root", outDir), "recreate");
+                      fitLo, lcTailQuantileNominal, fitHi, gsShiftNominal, gSystem->BaseName(dataPath), gSystem->BaseName(mcPath));
+  { TFile *fo = TFile::Open(Form("%s/bPuritySys_JEU_%s_pp%s.root", outDir, collTag(), purVar()), "recreate");
     hNom->Write(); hUp->Write(); hDown->Write(); sJEU->Write(); aJEU->Write(); dUp->Write(); dDown->Write();
     TNamed info("info", (TString("JEU systematic = max(|up-nom|,|down-nom|)/nom. ") + note).Data()); info.Write(); fo->Close(); }
-  { TFile *fo = TFile::Open(Form("%s/bPuritySys_JER_caloJets_pp.root", outDir), "recreate");
+  { TFile *fo = TFile::Open(Form("%s/bPuritySys_JER_%s_pp%s.root", outDir, collTag(), purVar()), "recreate");
     hNom->Write(); hJER->Write(); sJER->Write(); aJER->Write(); dJER->Write();
     TNamed info("info", (TString("JER systematic = |smeared-nom|/nom. ") + note).Data()); info.Write(); fo->Close(); }
-  printf("\nwritten %s/bPuritySys_JEU_caloJets_pp.root and bPuritySys_JER_caloJets_pp.root\n", outDir);
+  printf("\nwritten %s/bPuritySys_JEU_%s_pp.root and bPuritySys_JER_%s_pp.root\n", outDir, collTag(), collTag());
 
-  drawSys(hNom, {hDown, hUp}, {"JEU down", "JEU up"}, {dDown, dUp}, sJEU, "JEU", Form("%s/JEU_caloJets_pp.pdf", figDir));
-  drawSys(hNom, {hJER}, {"JER smear"}, {dJER}, sJER, "JER", Form("%s/JER_caloJets_pp.pdf", figDir));
+  drawSys(hNom, {hDown, hUp}, {"JEU down", "JEU up"}, {dDown, dUp}, sJEU, "JEU", Form("%s/JEU_%s_pp%s.pdf", figDir, collTag(), purVar()));
+  drawSys(hNom, {hJER}, {"JER smear"}, {dJER}, sJER, "JER", Form("%s/JER_%s_pp%s.pdf", figDir, collTag(), purVar()));
   printf("written %s/JEU_caloJets_pp.pdf and JER_caloJets_pp.pdf\n", figDir);
 }

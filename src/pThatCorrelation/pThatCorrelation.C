@@ -60,7 +60,7 @@ double fitFxn_doubleExp(double *x, double *par){
 
 double fitFxn_tripleExp(double *x, double *par){
   double pt = x[0];
-  double fitval = par[0] + par[1]*TMath::Exp(-par[2]*x[0])+ par[3]*TMath::Exp(-par[4]*x[0]) + par[5]*TMath::Exp(-par[6]*x[0]) ; // constant + double exponential
+  double fitval = par[0] + par[1]*TMath::Exp(-par[2]*x[0])+ par[3]*TMath::Exp(-par[4]*x[0]) + par[5]*TMath::Exp(-par[6]*x[0]) ; // constant + triple exponential
   return fitval;
 }
 
@@ -85,8 +85,15 @@ void pThatCorrelation(bool isPP = 0,
 
   TFile *f;
 
-  if(isPP) f = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/response/PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_2026-3-31.root");
-  else     f = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/PYTHIAHYDJET_response_DiJet_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_2026-3-25.root");
+ 
+  if(isPP){
+    //f = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/response/PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_2026-3-31.root");
+    f = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIA/PYTHIA_DiJet_response_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_2026-9-22.root");
+  }
+  else{
+    //f = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/PYTHIAHYDJET_response_DiJet_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_2026-3-25.root");
+    f = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_2026-9-25.root");
+  }
 
 
   TH2D *H;

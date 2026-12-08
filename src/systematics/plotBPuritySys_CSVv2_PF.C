@@ -22,8 +22,8 @@ void plotBPuritySys_CSVv2_PF(const char *wpN = "loose")
   TFile *fp = TFile::Open(base + Form("bPuritySys_total_PFJets_pp_csvV2%s.root", wpN)), *fa = TFile::Open(base + Form("bPuritySys_PFJets_PbPb_csvV2%s.root", wpN));
   if(!fp || !fa || fp->IsZombie() || fa->IsZombie()){ printf("ERROR: purity systematics files for %s missing\n", wpN); return; }
   const double wp = w == "medium" ? 0.84 : 0.54;
-  const int NSRC = 7;
-  const char *key[NSRC] = {"bGS", "cMult", "fitRangeHigh", "tplStat", "JEU", "JER", "fakeMuJet"};
+  const int NSRC = 8;
+  const char *key[NSRC] = {"bGS", "cMult", "fitRangeHigh", "tplStat", "JEU", "JER", "fakeMuJet", "fitBias"};
   const char *sfx[5] = {"", "_C4", "_C3", "_C2", "_C1"};   // pp, 50-80 ... 0-10%
   TH1D *tot[5], *src[5][PSF_NMAX] = {{nullptr}};
   for(int ix = 0; ix < 5; ix++){
@@ -38,9 +38,9 @@ void plotBPuritySys_CSVv2_PF(const char *wpN = "loose")
   // 7-bin variant (2026-11-16, user): its JES and JER are taken from the nominal 80-100-120-150-200 GeV windows
   // (studyJetPtBinning_sys_2D_PF.C, _mergedJESJER), so neighbouring fine bins repeat them: labelled as such
   const bool fine = w.Contains("7bins");
-  const char *labFine[NSRC] = {nullptr, nullptr, nullptr, nullptr, "JES (nominal bins)", "JER (nominal bins)", nullptr};
+  const char *labFine[NSRC] = {nullptr, nullptr, nullptr, nullptr, "JES (nominal bins)", "JER (nominal bins)", nullptr, nullptr};
   const TString dir = "../../figures/systematics/bPurity/CSVv2/"; gSystem->mkdir(dir, true);
-  drawPuritySysRow(tot, src, NSRC, key, 80., 200.,
+  drawPuritySysRow(tot, src, NSRC, key, 80., 300.,
                    is2D ? "muon #it{p}_{T}^{rel} #times CSVv2 fit" : Form("CSVv2 > %.2f, muon #it{p}_{T}^{rel} fit", wp),
                    dir + (is2D ? Form("bPuritySys_CSVv2%s.pdf", wpN) : Form("bPuritySys_CSVv2_%s.pdf", wpN)),
                    nullptr, false);   // plain legend labels (2026-11-16, user: no "(nominal bins)"; the caption says it)   // no bin-edge lines (2026-11-16, user: removed from the AN figure)

@@ -1,0 +1,831 @@
+<title>bJetRaa Analysis Flow</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky stage index on the left, one long flow on the right; every step hangs off a vertical spine. */
+:root{
+  --bg:#f6f7f8; --panel:#ffffff; --ink:#16212b; --muted:#5a6772; --line:#d5dbe0; --code:#eef1f4;
+  --accent:#0b5c78;
+  /* Okabe-Ito, by node kind (the analysis's own palette) */
+  --k-scan:#0072B2; --k-input:#C98A00; --k-chain:#009E73; --k-sys:#D55E00; --k-diag:#3A9AD0; --k-an:#CC79A7; --k-flag:#8a6d00;
+  --flag-bg:#fff6d6; --flag-line:#e8cf72;
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#11161b; --panel:#182027; --ink:#e3e8ec; --muted:#97a4ae; --line:#2c3842; --code:#0d1216;
+  --accent:#5fb6d3; --k-scan:#4ea3e0; --k-input:#E6A92A; --k-chain:#2fc493; --k-sys:#f07a3a; --k-diag:#7cc4ec; --k-an:#dd96bd; --k-flag:#e8c54a;
+  --flag-bg:#2a2513; --flag-line:#5d5020; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#11161b; --panel:#182027; --ink:#e3e8ec; --muted:#97a4ae; --line:#2c3842; --code:#0d1216;
+  --accent:#5fb6d3; --k-scan:#4ea3e0; --k-input:#E6A92A; --k-chain:#2fc493; --k-sys:#f07a3a; --k-diag:#7cc4ec; --k-an:#dd96bd; --k-flag:#e8c54a;
+  --flag-bg:#2a2513; --flag-line:#5d5020; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--f-body);margin:0}
+.wrap{max-width:1320px;margin:0 auto;padding-block:28px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3,h4{font-family:var(--f-display);text-wrap:balance;margin:0}
+h1{font-size:2.1rem;font-weight:600;letter-spacing:-.01em}
+h2{font-size:1.5rem;font-weight:600}
+h3{font-size:1.1rem;font-weight:600}
+h4{font-size:1.02rem;font-weight:600}
+code,pre{font-family:var(--f-mono);font-size:.82rem}
+p{margin:0}
+a{color:var(--accent)}
+.lede{color:var(--muted);max-width:72ch;margin-top:8px}
+header.top{display:flex;flex-direction:column;gap:6px;margin-bottom:22px}
+.eyebrow{font:600 .72rem/1 var(--f-display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+
+/* legend + filter */
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 4px}
+.chip{display:inline-flex;align-items:center;gap:6px;font:500 .78rem/1 var(--f-body);padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink);cursor:pointer}
+.chip .sw{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.chip[aria-pressed="false"]{opacity:.45}
+.chip[aria-pressed="false"] .sw{background:transparent;border:2px solid var(--c)}
+.chip:focus-visible,.copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* overview diagram */
+.overview{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin:18px 0 30px}
+.overview .scroll{overflow-x:auto}
+.overview svg{display:block;min-width:1000px;width:100%;height:auto}
+.ov-box rect{fill:var(--panel);stroke:var(--c);stroke-width:2}
+.ov-box.dash rect{stroke-dasharray:5 4}
+.ov-box:hover rect,.ov-box:focus rect{fill:var(--code)}
+.ov-box text{fill:var(--ink);font:600 13px var(--f-display)}
+.ov-box text.sub{fill:var(--muted);font:400 10.5px var(--f-body)}
+.ov-box text.num{fill:var(--c);font:600 12px var(--f-mono)}
+.ov-edge{fill:none;stroke:var(--muted);stroke-width:1.4;opacity:.75}
+.ov-edge.diag{stroke-dasharray:4 4}
+#arrow path{fill:var(--muted)}
+.ov-note{font-size:.8rem;color:var(--muted);margin-top:8px}
+
+/* page grid */
+.grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:36px;align-items:start}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 14px);font-size:.85rem;display:flex;flex-direction:column;gap:2px;max-height:calc(100vh - 28px);overflow:auto}
+nav.toc a{color:var(--muted);text-decoration:none;padding:4px 8px;border-radius:6px;display:flex;gap:8px}
+nav.toc a span{font-family:var(--f-mono);color:var(--accent);min-width:2ch}
+nav.toc a:hover{background:var(--panel);color:var(--ink)}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)} nav.toc{display:none}}
+
+section.stage{margin-bottom:46px;scroll-margin-top:16px}
+.stage-head{display:flex;gap:14px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:6px}
+.stage-num{font:600 1.5rem/1 var(--f-mono);color:var(--accent)}
+.stage-why{color:var(--muted);max-width:80ch;margin:8px 0 14px}
+
+/* spine */
+.flow{position:relative;display:flex;flex-direction:column;gap:14px;padding-left:28px}
+.flow::before{content:"";position:absolute;left:9px;top:8px;bottom:8px;width:2px;background:var(--line)}
+.step{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.step::before{content:"";position:absolute;left:-25px;top:17px;width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px var(--bg)}
+.step.diag{border-style:dashed}
+.step.diag::before{background:var(--bg);border:2px solid var(--c);width:12px;height:12px}
+.kind{font:600 .68rem/1 var(--f-display);letter-spacing:.1em;text-transform:uppercase;color:var(--c)}
+.k-scan{--c:var(--k-scan)} .k-input{--c:var(--k-input)} .k-chain{--c:var(--k-chain)} .k-sys{--c:var(--k-sys)} .k-diag{--c:var(--k-diag)} .k-an{--c:var(--k-an)}
+.step p{max-width:86ch}
+.cmd{position:relative;background:var(--code);border:1px solid var(--line);border-radius:6px;margin:0;padding:10px 64px 10px 12px;overflow-x:auto;white-space:pre;line-height:1.5}
+.copy{position:absolute;top:6px;right:6px;font:500 .7rem/1 var(--f-body);padding:5px 8px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer}
+.tag{display:inline-block;font:500 .68rem/1.4 var(--f-mono);padding:1px 6px;border-radius:4px;border:1px solid var(--line);color:var(--muted);margin-left:6px;vertical-align:2px}
+dl.io{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:.86rem}
+dl.io dt{font:600 .72rem/1.9 var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+dl.io dd{margin:0;min-width:0;overflow-wrap:anywhere}
+dl.io code{font-size:.78rem}
+.an{color:var(--k-an)}
+.an::before{content:"AN ";font:600 .66rem var(--f-display);letter-spacing:.08em}
+.flag{background:var(--flag-bg);border:1px solid var(--flag-line);border-radius:6px;padding:7px 10px;font-size:.84rem}
+.flag b{color:var(--k-flag)}
+ul.tight{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+table.t{border-collapse:collapse;font-size:.84rem;width:100%}
+.tscroll{overflow-x:auto}
+table.t th,table.t td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}
+table.t th{font:600 .72rem var(--f-display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+table.t td.num{font-variant-numeric:tabular-nums;font-family:var(--f-mono);font-size:.8rem}
+.diaggroup{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.conv{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:10px;margin-bottom:30px}
+ol.runorder{margin:0;padding-left:0;list-style:none;counter-reset:r;display:flex;flex-direction:column;gap:6px}
+ol.runorder li{counter-increment:r;display:grid;grid-template-columns:2.4em minmax(0,1fr);gap:8px;align-items:start;font-size:.86rem}
+ol.runorder li::before{content:counter(r);font:600 .8rem/1.9 var(--f-mono);color:var(--accent);text-align:right}
+ol.runorder code{background:var(--code);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+ol.runorder .loop{color:var(--k-sys)}
+[data-kind].off{display:none}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">CMS · PbPb and pp at 5.02 TeV · muon-tagged PF jets · nominal chain as of 2026-10-19</div>
+  <h1>b-jet R<sub>Z</sub> analysis, forest to note</h1>
+  <p class="lede">Every step from the forests to the AN-23-055 figures, in run order: what each macro reads, what it writes, which diagnostics check it, and which note figures it makes. The chain is the plain-PF <code>MBcaloMatched</code> configuration with reverse unfolding as the b-jet nominal. Yellow boxes mark known gaps in the current chain.</p>
+  <div class="controls" role="group" aria-label="Show node kinds">
+    <button class="chip k-scan" data-f="scan" aria-pressed="true"><span class="sw"></span>Scan / lxplus</button>
+    <button class="chip k-input" data-f="input" aria-pressed="true"><span class="sw"></span>Derived input</button>
+    <button class="chip k-chain" data-f="chain" aria-pressed="true"><span class="sw"></span>Chain step</button>
+    <button class="chip k-sys" data-f="sys" aria-pressed="true"><span class="sw"></span>Systematics</button>
+    <button class="chip k-diag" data-f="diag" aria-pressed="true"><span class="sw"></span>Diagnostic</button>
+    <button class="chip k-an" data-f="an" aria-pressed="true"><span class="sw"></span>Note figures</button>
+  </div>
+</header>
+
+<div class="overview">
+  <div class="scroll">
+  <svg viewBox="0 0 1360 440" role="img" aria-label="Overview of the analysis stages and their dependencies">
+    <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z"/></marker></defs>
+    <g marker-end="url(#arrow)">
+      <path class="ov-edge" d="M170,218 L198,218"/>
+      <path class="ov-edge diag" d="M350,218 C370,218 370,48 388,48"/>
+      <path class="ov-edge" d="M350,218 C370,218 370,138 388,138"/>
+      <path class="ov-edge" d="M350,218 C370,218 370,228 388,228"/>
+      <path class="ov-edge" d="M350,218 C370,218 370,328 388,328"/>
+      <path class="ov-edge" d="M540,138 L588,138"/>
+      <path class="ov-edge" d="M540,228 C565,228 565,138 588,138"/>
+      <path class="ov-edge" d="M540,228 C565,228 565,288 588,288"/>
+      <path class="ov-edge" d="M540,228 C565,228 565,388 588,388"/>
+      <path class="ov-edge" d="M540,328 C565,328 565,288 588,288"/>
+      <path class="ov-edge" d="M540,328 C565,328 565,388 588,388"/>
+      <path class="ov-edge" d="M665,316 L665,358"/>
+      <path class="ov-edge" d="M740,138 C765,138 765,338 788,338"/>
+      <path class="ov-edge" d="M740,288 C765,288 765,338 788,338"/>
+      <path class="ov-edge" d="M740,388 C765,388 765,338 788,338"/>
+      <path class="ov-edge" d="M940,338 L988,338"/>
+      <path class="ov-edge" d="M1140,338 C1165,338 1165,218 1188,218"/>
+      <path class="ov-edge" d="M740,138 C960,138 1000,218 1188,218"/>
+      <path class="ov-edge" d="M1265,190 L1265,78"/>
+      <path class="ov-edge diag" d="M540,48 L1188,48"/>
+    </g>
+    <a href="#s0" class="ov-box k-input"><rect x="20" y="190" width="150" height="56" rx="6"/><text class="num" x="30" y="208">0</text><text x="46" y="208">Prerequisites</text><text class="sub" x="30" y="226">reweights, trigger eff,</text><text class="sub" x="30" y="239">hiBin shift, JER</text></a>
+    <a href="#s1" class="ov-box k-scan"><rect x="200" y="190" width="150" height="56" rx="6"/><text class="num" x="210" y="208">1</text><text x="226" y="208">Scans + hadd</text><text class="sub" x="210" y="226">data, MC, responses,</text><text class="sub" x="210" y="239">mixed events (condor)</text></a>
+    <a href="#s2" class="ov-box dash k-diag"><rect x="390" y="20" width="150" height="56" rx="6"/><text class="num" x="400" y="38">2</text><text x="416" y="38">Kinematics, QA</text><text class="sub" x="400" y="56">jets, muons, JES/JER,</text><text class="sub" x="400" y="69">muon efficiencies</text></a>
+    <a href="#s3" class="ov-box k-chain"><rect x="390" y="110" width="150" height="56" rx="6"/><text class="num" x="400" y="128">3</text><text x="416" y="128">Count Z bosons</text><text class="sub" x="400" y="146">N_Z, 60-120 GeV,</text><text class="sub" x="400" y="159">1/ε² sim. muon eff</text></a>
+    <a href="#s4" class="ov-box k-input"><rect x="390" y="200" width="150" height="56" rx="6"/><text class="num" x="400" y="218">4</text><text x="416" y="218">Unfolding setup</text><text class="sub" x="400" y="236">closure, N_iter,</text><text class="sub" x="400" y="249">JEU shift files</text></a>
+    <a href="#s6" class="ov-box k-chain"><rect x="390" y="300" width="150" height="56" rx="6"/><text class="num" x="400" y="318">6</text><text x="416" y="318">b purity fits</text><text class="sub" x="400" y="336">ptRel templates,</text><text class="sub" x="400" y="349">pp + PbPb, purity sys</text></a>
+    <a href="#s5" class="ov-box k-chain"><rect x="590" y="110" width="150" height="56" rx="6"/><text class="num" x="600" y="128">5</text><text x="616" y="128">Inclusive jets/Z</text><text class="sub" x="600" y="146">stitch, fakes, unfold,</text><text class="sub" x="600" y="159">inclusive sys</text></a>
+    <a href="#s7" class="ov-box k-chain"><rect x="590" y="260" width="150" height="56" rx="6"/><text class="num" x="600" y="278">7</text><text x="616" y="278">pp b chain</text><text class="sub" x="600" y="296">×purity, unfold,</text><text class="sub" x="600" y="309">μ eff, tag frequency</text></a>
+    <a href="#s8" class="ov-box k-chain"><rect x="590" y="360" width="150" height="56" rx="6"/><text class="num" x="600" y="378">8a</text><text x="624" y="378">PbPb b chain</text><text class="sub" x="600" y="396">same per class,</text><text class="sub" x="600" y="409">÷N_Z, ratios</text></a>
+    <a href="#s8b" class="ov-box k-sys"><rect x="790" y="310" width="150" height="56" rx="6"/><text class="num" x="800" y="328">8b</text><text x="824" y="328">b-jet sys (Bayes)</text><text class="sub" x="800" y="346">b, b/incl, RCP,</text><text class="sub" x="800" y="359">b fraction</text></a>
+    <a href="#s9" class="ov-box k-chain"><rect x="990" y="310" width="150" height="56" rx="6"/><text class="num" x="1000" y="328">9</text><text x="1016" y="328">Reverse unfold</text><text class="sub" x="1000" y="346">nominal since 10-09,</text><text class="sub" x="1000" y="359">+ non-closure sys</text></a>
+    <a href="#s10" class="ov-box k-an"><rect x="1190" y="190" width="150" height="56" rx="6"/><text class="num" x="1200" y="208">10</text><text x="1222" y="208">Results</text><text class="sub" x="1200" y="226">R_Z b vs incl, double</text><text class="sub" x="1200" y="239">ratio, vs ATLAS/LIDO</text></a>
+    <a href="#s11" class="ov-box k-an"><rect x="1190" y="20" width="150" height="56" rx="6"/><text class="num" x="1200" y="38">11</text><text x="1222" y="38">AN-23-055</text><text class="sub" x="1200" y="56">copy figures, tables,</text><text class="sub" x="1200" y="69">latexmk</text></a>
+  </svg>
+  </div>
+  <p class="ov-note">Click a box to jump to its stage. Dashed boxes and lines are diagnostics that feed the note but not the result. The PbPb b chain reads N<sub>Z</sub> and the inclusive spectra from stage 5.</p>
+</div>
+
+<div class="grid">
+<nav class="toc" aria-label="Stages">
+  <a href="#conv"><span>·</span>Conventions</a>
+  <a href="#run"><span>·</span>Run order, one list</a>
+  <a href="#s0"><span>0</span>Prerequisites</a>
+  <a href="#s1"><span>1</span>Scans</a>
+  <a href="#s2"><span>2</span>Kinematics and QA</a>
+  <a href="#s3"><span>3</span>Z counting</a>
+  <a href="#s4"><span>4</span>Unfolding setup</a>
+  <a href="#s5"><span>5</span>Inclusive jets per Z</a>
+  <a href="#s6"><span>6</span>b purity</a>
+  <a href="#s7"><span>7</span>pp b chain</a>
+  <a href="#s8"><span>8</span>PbPb b chain, sys</a>
+  <a href="#s9"><span>9</span>Reverse unfolding</a>
+  <a href="#s10"><span>10</span>Results</a>
+  <a href="#s11"><span>11</span>Analysis note</a>
+  <a href="#gaps"><span>!</span>Known gaps</a>
+</nav>
+
+<main>
+<section class="stage" id="conv">
+  <div class="stage-head"><h2>Conventions</h2></div>
+  <div class="conv">
+    <p>Paths are relative to <code>~/Analysis/code/bJetRaaAnalysis</code>. <b>Run every macro from its own directory</b>, since input paths inside the macros are relative. <code>SIB/</code> is the read-only sibling repo <code>bJetMuonTaggingAnalysis/rootFiles/scanningOutput</code>; several nominal inputs still come from there. Scan outputs live in <code>rootFiles/scanningOuput/</code> (the misspelling is real).</p>
+    <p>Steps tagged <span class="tag">RooUnfold</span> need the library loaded first:</p>
+    <pre class="cmd"><code>root -l -b -q -e 'gSystem-&gt;Load("/home/clayton/Programs/RooUnfold/build/libRooUnfold.so"); gInterpreter-&gt;AddIncludePath("/home/clayton/Programs/RooUnfold/build");' 'macro.C(args)'</code></pre>
+    <p>Every chain step's log starts with <code>Processing &lt;call&gt;</code>. The latest full run is logged in <code>figures/fullChain_PF_MBcaloMatched/14_ufOfUnfolding/logs/</code>; the numbered folders <code>01_…</code> to <code>13_…</code> hold the per-step logs and figures. Keep logging that way (<code>… 2&gt;&amp;1 | tee log_&lt;step&gt;.txt</code>), since the note's tables are read from those logs.</p>
+  </div>
+</section>
+
+<section class="stage" id="run">
+  <div class="stage-head"><h2>Run order, one list</h2></div>
+  <p class="stage-why">The full rerun after new scans land, in the order of the 2026-10-09 run. Details for each step are in the stages below. Steps 7-10 and 11-12 do not depend on each other and can run in parallel.</p>
+  <ol class="runorder">
+    <li><span><code>src/newFractionCalculation</code> · <code>deriveTriggerThresholds_PFJets.C()</code>. Only if the jet-trigger scans changed; copy the edges by hand into <code>calculateJetsPerZ.cc</code> and <code>inclusiveJetsPerZSys_PF.C</code>.</span></li>
+    <li><span><code>src/unfoldTest</code> · <code>unfoldPYTHIAJetPt_JEUShift.C+("PFJets")</code>, <code>unfoldPYTHIAHYDJETJetPt_JEUShift.C+(…)</code>. Only if the responses changed.</span></li>
+    <li><span><code>src/unfoldTest</code> · <code>unfoldClosureTest.C(…)</code> per class, inclusive. Only if the responses changed; copy N<sub>opt</sub> into <code>inclusiveJetsPerZSys_PF.C</code>.</span></li>
+    <li><span><code>src/calculateJetsPerZ</code> · <code>calculateJetsPerZ.cc(false,-1,-1.,false,true)</code></span></li>
+    <li><span><code>src/plots/bPurity</code> · <code>plotBPurity_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/plots/bPurity</code> · <code>plotBPurity_caloJets_PbPb.C("PFJets")</code></span></li>
+    <li><span><code>src/systematics</code> · <code>systematics_bGS_caloJets_pp.C("PFJets")</code>, <code>_fitRange_</code>, <code>_tplStat_</code>, <code>_cMult_</code></span></li>
+    <li><span><code>src/calculateJetsPerZ</code> · <code>inclusiveJetsPerZSys_PF.C(true,"MBcaloMatched")</code></span></li>
+    <li><span><code>src/systematics</code> · <code>systematics_JEUJER_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/systematics</code> · <code>systematics_caloJets_PbPb.C("PFJets")</code></span></li>
+    <li><span><code>src/systematics</code> · <code>systematics_total_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>constructBJetSpectrum_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>unfoldBJetSpectrum_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>correctMuonRecoEff_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>correctMuonTagFrequency_caloJets_pp.C("PFJets")</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>bJetChain_caloJets_PbPb.C("dedicated","PFJets","")</code></span></li>
+    <li class="loop"><span><code>src/unfoldTest</code> · <code>optimalIterations_bJets_PF.C()</code>. If N changes, edit <code>bNIterPP</code> / <code>bNIterPbPb</code> in <code>headers/functions/bJetUnfoldExt.h</code> and rerun 13-16.</span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>bJetsPerZSys_PF_PbPb.C(true,"PFJets")</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>reverseUnfoldReweight_PF_pp.C()</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>reverseUnfoldReweight_PF_PbPb.C("pow")</code></span></li>
+    <li><span><code>src/unfoldTest</code> · <code>closureReverseUnfold_evenOdd_PF.C()</code></span></li>
+    <li><span><code>src/calculateBJetsPerZ</code> · <code>reverseUnfoldSys_PF.C()</code>. This writes the nominal b-jet result file.</span></li>
+    <li><span>Results macros (stage 10), then copy figures and rebuild the note (stage 11).</span></li>
+  </ol>
+</section>
+
+<!-- ============ 0 ============ -->
+<section class="stage" id="s0">
+  <div class="stage-head"><span class="stage-num">0</span><h2>Prerequisites</h2></div>
+  <p class="stage-why">These are compiled into the scans as headers, so they must exist before the scans run. They are settled and rarely rerun.</p>
+  <div class="flow">
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · hiBin shift</div>
+      <h4>Random-cone study sets hiBinShift = 10</h4>
+      <p>Random cones in MinBias data vs PYTHIA+HYDJET at 15 &lt; p̂<sub>T</sub> &lt; 20. N<sub>trk</sub> prefers a shift of 10, p<sub>T</sub> prefers 4; 10 was kept to match other analyses.</p>
+      <pre class="cmd"><code>cd src/randomCone
+root -l nTrkRandomCone.C
+root -l ptRandomCone.C</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>hiBinShift</code> in <code>headers/config/config_PYTHIAHYDJET.h</code> (set by hand)</dd></dl>
+    </div>
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · event reweights</div>
+      <h4>v<sub>z</sub> and hiBin reweights (MC to data)</h4>
+      <p>v<sub>z</sub> first, from raw MC scans with only the p̂<sub>T</sub> weight. hiBin after the shift, from events with a muon-tagged jet. The p̂<sub>T</sub> weight is the forest's own <code>weight</code> (<code>doPThatWeight</code>).</p>
+      <pre class="cmd"><code>cd src/plots/vz    &amp;&amp; root -l plot_and_reweight_vz.C
+cd src/plots/hiBin &amp;&amp; root -l plot_and_reweight_hiBin.C</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>headers/fitParameters/vzFitParams_PYTHIA.h</code>, <code>vzFitParams_PYTHIAHYDJET.h</code>, <code>hiBinFitParams_PYTHIAHYDJET.h</code></dd></dl>
+      <div class="flag"><b>Stale inputs.</b> Both macros read <code>goldenFileNames.h</code> from the sibling repo. Repoint them before rerunning.</div>
+    </div>
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · trigger</div>
+      <h4>Mu12 trigger efficiency</h4>
+      <p>From <code>h_muTrigEff</code> in the PbPb MinBias Parts 1-4 scans (per coarse class) and pp HighEGJet + Jet60. Applied per muon in the data scans when <code>applyMu12TriggerEfficiencyCorrection</code> is set.</p>
+      <pre class="cmd"><code>cd src/plots/triggerEfficiency
+root -l -b -q mergeMuTrigEff_coarseCent.C
+root -l -b -q plotMuonTriggerEfficiency.C</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>HLTFitParams_PbPb_MinBias.h</code>, <code>HLTFitParams_pp.h</code></dd>
+      <dt>Note</dt><dd class="an"><code>triggerEfficiency_mu12_pp_HighEGJet_Jet60.pdf</code>, <code>…_PbPb_MinBias_Parts1-4_C1..C4.pdf</code>; table <code>tab:trigFitParams</code></dd></dl>
+      <div class="flag"><b>Open.</b> The nominal 2026-09-24 PbPb SingleMuon scan has no mu12 correction. b per Z and b/inclusive are low by 1.14 / 1.07 / 1.04 / 1.02 (0-10 to 50-80%). The fix is in the next rescan batch.</div>
+    </div>
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · JER</div>
+      <h4>JER parameters</h4>
+      <p><code>JERCorrectionParams_PYTHIA_mu12.h</code> is included by the scans, but <code>apply_JER_smear</code> is off everywhere. JER enters only as a systematic (+20% resolution).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 1 ============ -->
+<section class="stage" id="s1">
+  <div class="stage-head"><span class="stage-num">1</span><h2>Scans: forests to histogram files</h2></div>
+  <p class="stage-why">This runs on lxplus with condor and takes hours. The current scans read full forests; the <code>src/skimming/</code> skims are not used. Batch new histograms into one rescan.</p>
+  <div class="flow">
+    <div class="step k-scan" data-kind="scan">
+      <div class="kind">Scan · generic recipe</div>
+      <h4>Type-check, submit, merge</h4>
+      <p>Samples and jet collection are picked by flags in <code>headers/config/config_&lt;SYS&gt;.h</code>. <code>requireCaloJetMatch</code> adds <code>_caloJetMatched</code>, and <code>CENT_ULTRAFINE</code> adds <code>_ultraFineCentBins</code>. Each condor job runs <code>macro.C(idx)</code> over 5 files.</p>
+      <pre class="cmd"><code>tools/syntaxCheck.sh src/scanning/pp/pp_scan.C   # exit 0 = clean
+cd src/scanning/&lt;SYS&gt;
+python3 condor_&lt;SYS&gt;_scan.py
+hadd rootFiles/scanningOuput/&lt;SYS&gt;/&lt;name&gt;.root &lt;eos outputs&gt;/*.root</code></pre>
+      <dl class="io"><dt>Check</dt><dd><code>provenance-&gt;GetTitle()</code> where it exists (pfCand, calo-tower, TnP and jetTrkMax scans only). For the main scans, use the <code>h_mixedMuonPtRel_recoJetPt</code> generation marker. <code>python3 catalog/build_catalog.py</code> indexes the files.</dd></dl>
+    </div>
+    <div class="step k-scan" data-kind="scan">
+      <div class="kind">Scan · data and templates</div>
+      <h4>Files the nominal chain reads</h4>
+      <div class="tscroll"><table class="t">
+        <tr><th>Sample</th><th>Producer</th><th>File (date)</th><th>Used for</th></tr>
+        <tr><td>pp SingleMuon</td><td><code>pp_scan.C</code> · doSingleMuonSample</td><td><code>pp_SingleMuon_…_WDecayFilter_2026-10-6</code></td><td>b chain data</td></tr>
+        <tr><td>pp SingleMuon</td><td>SIB</td><td><code>…_2026-5-4</code></td><td>pp N<sub>Z</sub></td></tr>
+        <tr><td>pp MinBias</td><td><code>pp_scan.C</code> · doMinBiasSample</td><td><code>pp_MinBias_…_2026-7-6</code></td><td>inclusive stitch</td></tr>
+        <tr><td>pp HighEGJet Jet60</td><td>SIB</td><td><code>…_Jet60HLT_…_2026-3-10</code></td><td>inclusive stitch</td></tr>
+        <tr><td>pp HighEGJet Jet80/100</td><td><code>pp_scan.C</code> · doHighEGJetSample</td><td><code>…_Jet{80,100}HLT_…_2026-7-27</code></td><td>inclusive stitch</td></tr>
+        <tr><td>PbPb SingleMuon</td><td><code>PbPb_scan.C</code> · doSingleMuonSample</td><td><code>PbPb_SingleMuon_…_2026-9-24_ultraFineCentBins</code></td><td>b chain data, N<sub>Z</sub></td></tr>
+        <tr><td>PbPb MinBias Part1, calo-matched</td><td><code>PbPb_scan.C</code> · requireCaloJetMatch</td><td><code>PbPb_MinBias_Part1_…_caloJetMatched_…_2026-10-6_ultraFine</code></td><td>inclusive MB leg</td></tr>
+        <tr><td>PbPb HardProbes Jet80/100</td><td>SIB</td><td><code>…_Jet{80,100}HLT_…_2026-5-5</code></td><td>inclusive stitch</td></tr>
+        <tr><td>PYTHIA DiJet</td><td>SIB</td><td><code>PYTHIA_DiJet_pThat-30_…_2026-2-25</code></td><td>pp ptRel templates</td></tr>
+        <tr><td>PYTHIA+HYDJET DiJet/BJet/MuJet</td><td>SIB</td><td><code>…_pThat-30_…_weightCut_2026-2-12</code></td><td>PbPb ptRel templates</td></tr>
+      </table></div>
+      <div class="flag"><b>Mixed generations.</b> October data are used with February templates and responses, and the pp jet-trigger files predate the 2026-09-08 change. Plain-PF PYTHIA and PYTHIA+HYDJET rescans are configured to replace them.</div>
+    </div>
+    <div class="step k-scan" data-kind="scan">
+      <div class="kind">Scan · responses</div>
+      <h4>Unfolding responses</h4>
+      <pre class="cmd"><code>cd src/scanning/PYTHIA       &amp;&amp; python3 condor_PYTHIA_response.py
+cd src/scanning/PYTHIAHYDJET &amp;&amp; python3 condor_PYTHIAHYDJET_response.py [even|odd]</code></pre>
+      <div class="tscroll"><table class="t">
+        <tr><th>Response</th><th>File</th></tr>
+        <tr><td>pp b (muon-tagged)</td><td>SIB <code>PYTHIA_DiJet_response_pThat-15_…_2026-2-18_muTaggedJetsNoTrigger</code></td></tr>
+        <tr><td>pp inclusive</td><td><code>PYTHIA_DiJet_response_…_doPThatCorrelationFilterTight_2026-8-3</code> (+ even/odd)</td></tr>
+        <tr><td>PbPb b</td><td>SIB <code>PYTHIAHYDJET_response_DiJet_pThat-15_…_2026-2-18_muTaggedJetsNoTrigger</code></td></tr>
+        <tr><td>PbPb inclusive</td><td><code>PYTHIAHYDJET_response_…_caloJetMatched_anaMuTag_…_2026-10-6_ultraFine</code></td></tr>
+        <tr><td>PbPb even/odd halves</td><td><code>…_anaMuTag_{even,odd}Events_…_leadMuTagEventReweight_2026-10-9</code> (closures, N<sub>opt</sub>)</td></tr>
+      </table></div>
+    </div>
+    <div class="step k-scan" data-kind="scan">
+      <div class="kind">Scan · mixed events (FastJet)</div>
+      <h4>Fake jets and uncorrelated-muon templates</h4>
+      <p><code>PbPb_pfCandAnalyzer.C</code> is a standalone FastJet binary that mixes PF candidates (100 events per pool, 100 resamples; knobs in <code>headers/AnalysisSetup/pseudoJets.h</code>). Its <code>#ifdef DO_FASTJET</code> block is the riskiest code to edit, so always syntax-check it first.</p>
+      <pre class="cmd"><code>tools/syntaxCheck.sh
+cd src/scanning/PbPb
+make -f Makefile.pfCandAnalyzer
+python3 condor_PbPb_pfCandAnalyzer.py
+condor_submit &lt;job&gt;/condor_submit.cfg       # then hadd
+cd src/plots/jetPt/pseudoJets &amp;&amp; root -l -b -q makeFakeJetFile.C</code></pre>
+      <dl class="io">
+        <dt>MinBias</dt><dd><code>…_mixedEventPFClustering_pseudoJetCandPtMin-0.0_2026-8-11</code> → <code>rootFiles/fakeJets/fakeJets.root</code> (variant <code>fakeJets_RCgeoCorr.root</code> for the systematic)</dd>
+        <dt>SingleMuon</dt><dd><code>…_mixedEventPFClustering_fastJetResamples-100_2026-9-8</code> → T2 <code>h_injMuonPtRel_donorJetPt_inject</code> (ungated, ÷<code>h_vz</code>) and T3 <code>h_fastJetMuonPtRel_fastJetPt_PF_bkgSub_RC</code> (gated, ÷<code>h_vz_triggerOn</code>)</dd>
+      </dl>
+    </div>
+    <div class="step k-scan" data-kind="scan">
+      <div class="kind">Scan · muon efficiency</div>
+      <h4>Muon reco and tag-and-probe scans</h4>
+      <pre class="cmd"><code>cd src/scanning/PYTHIAHYDJET &amp;&amp; python3 condor_PYTHIAHYDJET_muonReco.py
+cd src/scanning/PbPb         &amp;&amp; python3 condor_PbPb_muonTagAndProbe.py</code></pre>
+      <dl class="io"><dt>Then</dt><dd><code>src/muonReconstructionEfficiencyCalculator/muonReconstructionEfficiencyCalculator.C</code> gives the simulation efficiencies hard-coded in <code>calculateJetsPerZ.cc</code> (<code>muEffCoarse</code>, <code>muEffPP = 0.9708</code>). <code>muonTagAndProbeEfficiency.C</code> writes <code>muonRecoEff_tagAndProbe.h</code>, which is off in the nominal.</dd></dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2 ============ -->
+<section class="stage" id="s2">
+  <div class="stage-head"><span class="stage-num">2</span><h2>Kinematics and QA</h2></div>
+  <p class="stage-why">These checks feed the note's JetReconstruction, MuonReconstruction and Kinematics sections, not the result. Run them after each new scan.</p>
+  <div class="diaggroup">
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · JES/JER</div>
+      <h4>PF jet energy scale and resolution</h4>
+      <pre class="cmd"><code>cd src/plots/jetEnergyResolution
+root -l -b -q plotJESJER_caloVsPF.C</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>JESJER_PFJets_simple.pdf</code>, <code>JESJER_caloVsPF_allCent.pdf</code></dd></dl>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · flavor JES/JER</div>
+      <h4>Muon-tagged jet JES/JER, pp and C1-C4</h4>
+      <pre class="cmd"><code>cd src/runAnalysis &amp;&amp; ./calculateJERandJES.sh</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>JES_muTaggedJets_*_pt.pdf</code>, <code>JER_muTaggedJets_*_pt.pdf</code></dd></dl>
+      <div class="flag"><b>Note.</b> The script copies <code>mu_*</code> and <code>sigma_*</code> PDFs from the sibling repo.</div>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · calo-match ID</div>
+      <h4>Calo-match jet-ID efficiency</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ &amp;&amp; root -l -b -q measureCaloMatchEff.C</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>rootFiles/correctionFactors/caloMatchEff.root</code>. <code>bJetsPerZSys_PF_PbPb.C</code> opens this file and aborts if it is missing, even in PFJets mode.</dd>
+      <dt>Note</dt><dd class="an"><code>caloMatchEff.pdf</code></dd></dl>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · muon efficiency</div>
+      <h4>Muon reco efficiency vs centrality</h4>
+      <pre class="cmd"><code>cd src/muonReconstructionEfficiencyCalculator
+root -l -b -q plotMuonRecoEff_MC_vsCent.C
+root -l -b -q plotMuonRecoEff_tagAndProbe_vsCent.C
+root -l -b -q muonTagAndProbeEfficiency.C</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>muonRecoEff_MC_vsCent</code>, <code>muonRecoEff_tagAndProbe_vsCent</code>, <code>muonTnP_eff_vsPt_*</code>, <code>muonTnP_mass_all_*</code></dd></dl>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · kinematics</div>
+      <h4>Jet and muon distributions in SingleMuon data</h4>
+      <pre class="cmd"><code>cd src/runAnalysis
+./plotJetPt.sh; ./plotJetEta.sh; ./plotJetPhi.sh
+./plotMuonPt.sh; ./plotMuonEta.sh; ./plotMuonPtRel.sh; ./plotMuJetDr.sh</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>jetPt/jetEta/jetPhi_SingleMuon_{pp,C1-4}_mu12</code>, <code>muPt/muEta/muJetDR/muPtRel_*_pTjet-{80to100,120to150}</code></dd></dl>
+      <div class="flag"><b>Stale.</b> These scripts call the old <code>plotMuonPt.C</code> / <code>plotMuonPtRel.C</code> family, which MACROS.md marks as dead. A dated <code>*_coarseCent.C</code> replacement would be safer before the next note update.</div>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · muon-jet geometry</div>
+      <h4>ΔR to the closest jet; ptRel same vs mixed event</h4>
+      <pre class="cmd"><code>cd src/plots/muJetDr    &amp;&amp; root -l -b -q plotMuonDR_inclusiveClosestJet_coarseCent.C
+cd src/plots/muonPtRel  &amp;&amp; root -l -b -q plotFastJetMuonPtRel_sameVsMixedEvent_coarseCent.C
+cd src/plots/jetPt      &amp;&amp; root -l -b -q compareJetPt_pp_PbPb.C</code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3 ============ -->
+<section class="stage" id="s3">
+  <div class="stage-head"><span class="stage-num">3</span><h2>Z counting</h2></div>
+  <p class="stage-why">N<sub>Z</sub> normalizes both lanes, so it cancels in b/inclusive but not in R<sub>Z</sub>. It is computed inside the inclusive macros, so there is no separate command.</p>
+  <div class="flow">
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step · inside stage 5</div>
+      <h4>N<sub>Z</sub> = opposite-sign μμ in 60-120 GeV, ÷ ε<sub>μ</sub>²</h4>
+      <p><code>calculateZBosonYield()</code> in <code>calculateJetsPerZ.cc</code>; <code>inclusiveJetsPerZSys_PF.C</code> recomputes it in <code>NZ()</code>. PbPb sums the 5% slices of <code>h_dimuonMass_C&lt;i&gt;</code> into coarse classes. Same-sign subtraction is off; the same-sign fraction is the <code>zBkg</code> systematic. Simulation efficiencies are used; tag-and-probe is off.</p>
+      <div class="tscroll"><table class="t">
+        <tr><th></th><th>pp</th><th>0-10%</th><th>10-30%</th><th>30-50%</th><th>50-80%</th></tr>
+        <tr><td>ε<sub>μ</sub> (sim)</td><td class="num">0.9708</td><td class="num">0.8627</td><td class="num">0.9069</td><td class="num">0.9856</td><td class="num">0.9778</td></tr>
+        <tr><td>N<sub>Z</sub> raw</td><td class="num">106271</td><td class="num">7820</td><td class="num">8987</td><td class="num">3257</td><td class="num">880</td></tr>
+        <tr><td>N<sub>Z</sub> corrected</td><td class="num">112760</td><td class="num">10507</td><td class="num">10927</td><td class="num">3353</td><td class="num">920</td></tr>
+      </table></div>
+      <dl class="io"><dt>Stored</dt><dd><code>NZ</code>, <code>NZraw</code> TVectorD in the jets-per-Z file and every <code>inclJetsPerZSys_PF_*</code> file</dd>
+      <dt>Note</dt><dd class="an">table <code>tab:zYields</code></dd></dl>
+      <div class="flag"><b>Open.</b> Simulation and tag-and-probe efficiencies differ by 11% in 0-10%. That would move N<sub>Z</sub> by about 20% and b per Z by about 10%, but not b/inclusive.</div>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · Z</div>
+      <h4>Dimuon mass, Z yield vs published, N<sub>coll</sub> from Z</h4>
+      <pre class="cmd"><code>cd src/plots/dimuonMass
+root -l -b -q plotDimuonMass_coarseCent.C
+root -l -b -q plotDimuonMass_sameSignSubtraction_coarseCent.C
+cd src/plots/glauber
+root -l -b -q plotZYieldOverTAA_vsHEPData.C      # run with useTagAndProbeMuonEff false and true
+root -l -b -q plotNcollFromNZ.C
+root -l -b -q plotNcollFromNZ_withSys.C          # talk figure, needs stage 5 sys file</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>dimuonMass_pp</code>, <code>dimuonMass_coarseCent</code>, <code>dimuonMass_sameSignSubtraction_{pp,coarseCent}</code>, <code>ZYieldOverTAA_vsHEPData{,_tnpMuEff}</code>, <code>NcollFromNZ_vs_glauber</code></dd></dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4 ============ -->
+<section class="stage" id="s4">
+  <div class="stage-head"><span class="stage-num">4</span><h2>Unfolding setup</h2></div>
+  <p class="stage-why">This fixes the iteration counts and the JEU shift files that stages 5-8 read. Rerun it only when a response changes.</p>
+  <div class="flow">
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · <span class="tag">RooUnfold</span></div>
+      <h4>JEU-shifted unfoldings</h4>
+      <pre class="cmd"><code>cd src/unfoldTest
+root -l -b -q 'unfoldPYTHIAJetPt_JEUShift.C+("PFJets")'
+root -l -b -q 'unfoldPYTHIAHYDJETJetPt_JEUShift.C+("&lt;nomDate&gt;","&lt;shiftDate&gt;")'</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>rootFiles/JEU/unfold_PYTHIA_PFJets_JEUShift.root</code>, <code>unfold_PYTHIAHYDJET_{PFJets,caloMatchedPF}_JEUShift.root</code></dd>
+      <dt>Note</dt><dd class="an"><code>unfold_PYTHIA_PFJets_JEUShiftRatio</code>, <code>unfold_PYTHIAHYDJET_PFJets_JEUShiftRatio_{0to10,…,50to80}pct</code></dd></dl>
+      <div class="flag"><b>Check.</b> The PbPb macro's output name is hard-coded to calo, and the producer of the PF-named PbPb file was not found. Confirm the name before rerunning.</div>
+    </div>
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · closure · <span class="tag">RooUnfold</span></div>
+      <h4>Closure tests choose the inclusive N<sub>iter</sub></h4>
+      <p>A tilt 0.3 pseudo-truth, with minimum MSE over 80-500 GeV. The result is pp 3, then 8 / 6 / 4 / 3 for 0-10 to 50-80%, hard-coded in <code>inclusiveJetsPerZSys_PF.C</code>.</p>
+      <pre class="cmd"><code>cd src/unfoldTest
+root -l -b -q 'unfoldClosureTest.C("C1",15,"weighted","tilt:0.3",80.,500.,false,1,&lt;PH response&gt;,…,"_PFJets_inclMetric80to500",-1,"","",false,60.)'
+# b-jet version, per class:
+root -l -b -q 'unfoldClosureTest.C(…,"_PFJets_bMuTagPlain",-1,"h_matchedRecoJetPt_genJetPt_bJets_C1","",true,50.,"50,60,70,80,100,120,150,200,300,500")'</code></pre>
+      <dl class="io"><dt>Logs</dt><dd><code>figures/fullChain_PF_MBcaloMatched/02_closure/log_*</code> (the full argument lists are there)</dd>
+      <dt>Note</dt><dd class="an"><code>distortion_C1_*</code>, <code>closure_reduced_*</code>, <code>closure_summary_*</code> (pp, C1-C4, incl and b), tilt-1.0 prior test in C1/C2; table <code>tab:unfoldIterations</code></dd></dl>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · response</div>
+      <h4>Response matrices</h4>
+      <pre class="cmd"><code>cd src/plots/unfolding
+root -l -b -q 'plotResponseMatrix_PF_pp.C(300.,70.)'
+root -l -b -q 'plotResponseMatrix_PF_PbPb.C(1,"incl")'     # or "bMuTag"; class 1-4</code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5 ============ -->
+<section class="stage" id="s5">
+  <div class="stage-head"><span class="stage-num">5</span><h2>Inclusive jets per Z</h2></div>
+  <p class="stage-why">MinBias, Jet80 and Jet100 are stitched at per-class turn-on edges. Mixed-event fake jets are subtracted from the PbPb MinBias leg, then the result is unfolded and divided by N<sub>Z</sub>. The calo match applies only on the PbPb MinBias leg.</p>
+  <div class="flow">
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Derived input · stitch edges</div>
+      <h4>Trigger turn-ons fix the stitch edges</h4>
+      <pre class="cmd"><code>cd src/newFractionCalculation &amp;&amp; root -l -b -q deriveTriggerThresholds_PFJets.C</code></pre>
+      <p>The edges are copied by hand into <code>turnOnJ80Lo/J100Lo</code> in <code>calculateJetsPerZ.cc</code> and <code>tsJ80Lo/J100Lo</code> in <code>inclusiveJetsPerZSys_PF.C</code>. MB→Jet80 / →Jet100: pp 115/140, 0-10% 140/155, 10-30% 145/155, 30-50% 115/140, 50-80% 120/140 GeV. MB normalization window [edge, edge+40].</p>
+    </div>
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step · <span class="tag">RooUnfold</span></div>
+      <h4>Inclusive spectra, N<sub>Z</sub>, fake subtraction (N = 1 cross-check)</h4>
+      <pre class="cmd"><code>cd src/calculateJetsPerZ
+root -l -b -q 'calculateJetsPerZ.cc(false,-1,-1.,false,true)'</code></pre>
+      <dl class="io">
+        <dt>Reads</dt><dd><code>h_inclRecoJetPt</code> from the MB / Jet trigger files, <code>h_dimuonMass*</code>, <code>fakeJets.root</code>, both inclusive responses</dd>
+        <dt>Writes</dt><dd><code>src/calculateJetsPerZ/rootFiles/JetsPerZ/jetsPerZSpectra_PFJets_MBcaloMatched_coarseMuEff_unfold1iter.root</code></dd>
+        <dt>Figures</dt><dd><code>figures/JetsPerZ/fakeJets_C1..C4.pdf</code>, <code>JetsPerZ_lightJets_…_vsPublished_…pdf</code></dd>
+        <dt>Note</dt><dd class="an"><code>fakeJets_C1..C4</code>, <code>JetsPerZ_lightJets_vsPublished_MBcaloMatched_coarseMuEff_unfold1iter</code></dd>
+      </dl>
+      <div class="flag"><b>Check.</b> The PbPb b chain reads N<sub>Z</sub> from <code>jetsPerZSpectra_PFJets_coarseMuEff_unfold1iter.root</code>, the plain <code>calculateJetsPerZ.cc(false)</code> output of 2026-10-07, not this file. The values are identical today. If the Z selection changes, rerun <code>calculateJetsPerZ.cc(false)</code> too.</div>
+    </div>
+    <div class="step k-sys" data-kind="sys">
+      <div class="kind">Chain step + systematics · <span class="tag">RooUnfold</span></div>
+      <h4>Nominal inclusive jets per Z with every systematic</h4>
+      <p>This rebuilds the whole inclusive chain from the scans with the nominal N<sub>iter</sub> (3; 8/6/4/3) and reco floor 70 GeV. It writes the result on two axes: <code>incl</code>, and <code>bjet</code> for b/inclusive. Sources with no p<sub>T</sub> trend are flattened by an F-test.</p>
+      <pre class="cmd"><code>cd src/calculateJetsPerZ
+root -l -b -q 'inclusiveJetsPerZSys_PF.C(true,"MBcaloMatched")'</code></pre>
+      <div class="tscroll"><table class="t">
+        <tr><th>Source</th><th>Variation</th><th>Correlation</th></tr>
+        <tr><td>iterations</td><td>N ± 1</td><td>uncorrelated</td></tr>
+        <tr><td>responseStat</td><td>500 Poisson toys</td><td>uncorrelated</td></tr>
+        <tr><td>JEU</td><td><code>rootFiles/JEU</code> shifts, pp-PbPb correlated (arg <code>true</code>)</td><td>correlated</td></tr>
+        <tr><td>JER</td><td>+20% resolution</td><td>correlated</td></tr>
+        <tr><td>fakeJets</td><td>envelope of no subtraction and RCgeoCorr</td><td>correlated</td></tr>
+        <tr><td>stitchWindow, stitchNormStat</td><td>window variations; stitch-factor statistics</td><td>corr. / uncorr.</td></tr>
+        <tr><td>recoFloor</td><td>70 → 80 GeV</td><td>correlated</td></tr>
+        <tr><td>NZstat, muonEff, zBkg, massWindow</td><td>Z side; mass window 70-110 GeV on ratios</td><td>mostly uncorrelated</td></tr>
+      </table></div>
+      <dl class="io">
+        <dt>Writes</dt><dd><code>rootFiles/systematics/inclJetsPerZSys_PF_MBcaloMatched_JEUppCorr.root</code></dd>
+        <dt>Note</dt><dd class="an"><code>inclJetsPerZ_PF_MBcaloMatched_spectra_withSys_JEUppCorr</code>, <code>…_{PbPbOverPP,RCP}_withSys_JEUppCorr</code>, <code>inclJetsPerZSys_PF_MBcaloMatched_{spectra,PbPbOverPP,RCP}_JEUppCorr</code>; tables <code>tab:sysInclSummary</code> (from <code>04_inclusiveSys/log_JEUppCorr.txt</code>), <code>tab:inclRatios</code></dd>
+      </dl>
+      <div class="flag"><b>Open.</b> In central events below 130 GeV, the floor, fake-jet and resolution systematics reach 50-90%.</div>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · inclusive</div>
+      <h4>Stitch components, fake-jet fraction, collections</h4>
+      <pre class="cmd"><code>cd src/plots/jetPt
+root -l -b -q plotStitchedComponents_PFJets.C
+root -l -b -q 'plotFakeJetFraction_PF.C(false)'      # (true) = leak-corrected estimate
+cd src/plots/jetPt/fakeJets
+root -l -b -q plotPFFakeJetFraction.C
+root -l -b -q plotFakeJetsFineCent.C
+cd src/plots/jetPt/jetCollection &amp;&amp; root -l -b -q plotJetsByCollection.cc
+cd src/calculateJetsPerZ &amp;&amp; root -l -b -q plotRZ_vsPublished_grid_PF.C</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>stitchedComponents_PFJets</code>, <code>fakeJetFraction_PFvsTowers</code>, <code>fakeJets_perEvent_fineCent</code></dd></dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6 ============ -->
+<section class="stage" id="s6">
+  <div class="stage-head"><span class="stage-num">6</span><h2>b purity: ptRel template fits</h2></div>
+  <p class="stage-why">The fit has two templates, b and light+c, with c fixed at its MC share. It is a binned RooFit likelihood with 0.5 GeV ptRel bins, an upper fit edge fixed at 3.0 GeV, and the purity quoted over 0-5 GeV. PYTHIA's natural g→bb share is used for PF. pp templates are toy-smeared per window (σ ≈ 0.0025-0.0077). PbPb light is smeared pp light with σ fitted per window, and the PbPb fake ptRel (T2+T3) enters as a fixed fit component. Settings live in <code>headers/functions/caloJetBPurityFitCore.h</code>, <code>_pp.h</code> and <code>_PbPb.h</code>.</p>
+  <div class="flow">
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step</div>
+      <h4>pp and PbPb purity fits per jet-p<sub>T</sub> window</h4>
+      <pre class="cmd"><code>cd src/plots/bPurity
+root -l -b -q 'plotBPurity_caloJets_pp.C("PFJets")'
+root -l -b -q 'plotBPurity_caloJets_PbPb.C("PFJets")'</code></pre>
+      <dl class="io">
+        <dt>Writes</dt><dd><code>rootFiles/bPurityResults/bPurity_PFJets_{pp,PbPb}.root</code>; figures in <code>figures/bPurity/PFJets_{pp,PbPb}/</code></dd>
+        <dt>Note</dt><dd class="an"><code>ptRelFit_2tpl_naturalGS_jetPt*.pdf</code> (pp and C1-C4, every window), <code>bPurity_vsJetPt</code>, <code>bGSShare_vsJetPt</code>; tables <code>tab:bPurity_pp</code> (<code>05_ppBPurity/log_plotBPurity_pp.txt</code>), <code>tab:bPurity_PbPb</code> (<code>07_PbPbBPurity/log_plotBPurity_PbPb.txt</code>)</dd>
+      </dl>
+    </div>
+    <div class="step k-sys" data-kind="sys">
+      <div class="kind">Systematics · pp purity</div>
+      <h4>Purity variations, then the total</h4>
+      <pre class="cmd"><code>cd src/systematics
+root -l -b -q 'systematics_bGS_caloJets_pp.C("PFJets")'       # g→bb share ±0.025
+root -l -b -q 'systematics_fitRange_caloJets_pp.C("PFJets")'  # upper edge ±0.5 GeV
+root -l -b -q 'systematics_tplStat_caloJets_pp.C("PFJets")'   # 200 toys
+root -l -b -q 'systematics_cMult_caloJets_pp.C("PFJets")'     # c share ×0.8-1.2
+root -l -b -q 'systematics_JEUJER_caloJets_pp.C("PFJets")'
+root -l -b -q 'systematics_total_caloJets_pp.C("PFJets")'     # run last</code></pre>
+      <dl class="io">
+        <dt>Writes</dt><dd><code>rootFiles/systematics/bPuritySys_{bGS,cMult,fitRange,JEU,JER,tplStat}_PFJets_pp.root</code> → <code>bPuritySys_total_PFJets_pp.root</code>. Its <code>h_bPurity_nominal</code> is the pp chain's purity.</dd>
+        <dt>Note</dt><dd class="an"><code>total_PFJets_pp_breakdown</code>, <code>{fitRange,bGS,cMult,JEU,JER}_PFJets_pp</code>; table <code>tab:sysPurity</code></dd>
+      </dl>
+    </div>
+    <div class="step k-sys" data-kind="sys">
+      <div class="kind">Systematics · PbPb purity</div>
+      <h4>PbPb purity with systematics (the chain's purity)</h4>
+      <pre class="cmd"><code>cd src/systematics
+root -l -b -q 'systematics_caloJets_PbPb.C("PFJets")'</code></pre>
+      <dl class="io">
+        <dt>Sources</dt><dd>bGS, cMult, fitRangeHigh, JEU, JER, lightTpl (σ ± its error), tplStat</dd>
+        <dt>Writes</dt><dd><code>rootFiles/systematics/bPuritySys_PFJets_PbPb.root</code> (<code>h_bPurity_nominal_C*</code>)</dd>
+        <dt>Note</dt><dd class="an"><code>bPuritySys/breakdown.pdf</code></dd>
+      </dl>
+      <div class="flag"><b>Open.</b> The fake-ptRel component (T2+T3) has no systematic, and its definition is undecided. The figure directory is hard-coded to <code>caloJets_PbPb</code>, so a PF run overwrites the calo figures there. In 0-10%, purity falls with p<sub>T</sub> and is degenerate with UE axis smearing; a new observable is needed, not more fit variants.</div>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Diagnostic · purity studies</div>
+      <h4>Studies behind the fit choices</h4>
+      <pre class="cmd"><code>cd src/plots/bPurity
+root -l -b -q tuneAxisSmear_dR_PF_pp.C            # pp axis σ per window
+root -l -b -q studyFitEdgeScan_PF_pp.C            # then studyFitEdgeScan_PF.C
+root -l -b -q studyTemplateCount_PF_pp.C          # 2 vs 3 templates; PbPb: studyTemplateCount_PF.C
+root -l -b -q studyCentralPurityEvolution_PF.C
+root -l -b -q 'plotBPurity_onePanel_PF.C("C1","PFJets")'
+cd src/plots/muonPtRel        &amp;&amp; root -l -b -q plotPtRelTemplateDecomposition.C
+cd src/calculateBJetsPerZ     &amp;&amp; root -l -b -q plotBPurity_fakeMuonSubtractionEffect.C
+cd src/calculateBJetsPerZ     &amp;&amp; root -l -b -q studyBGSVariants_PF.C   # after stage 8</code></pre>
+      <dl class="io"><dt>Note</dt><dd class="an"><code>axisSmear_chi2VsSigma_dR_pp</code>, <code>axisSmear_muJetDR_pp_jetPt100-120</code>, <code>ptRelDecomposition_C1_jetPt100-120</code>, <code>bPurity_fakeMuonSubtractionEffect_C{1,2}</code>, <code>bGSVariants_*</code></dd></dl>
+      <div class="flag"><b>Missing producer.</b> No macro writes the two <code>axisSmear_*_pp</code> file names the note uses. <code>tuneAxisSmear_dR_PF_pp.C</code> is the nearest but its output names differ.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7 ============ -->
+<section class="stage" id="s7">
+  <div class="stage-head"><span class="stage-num">7</span><h2>pp b-jet chain</h2></div>
+  <p class="stage-why">There are four separate macros, each run with <code>("PFJets")</code> from <code>src/calculateBJetsPerZ</code>. Each one carries the systematics forward and writes a breakdown figure. N<sub>Z</sub> is applied later, in stage 8.</p>
+  <div class="flow">
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step 1/4</div>
+      <h4>Tagged spectrum × purity</h4>
+      <pre class="cmd"><code>root -l -b -q 'constructBJetSpectrum_caloJets_pp.C("PFJets")'</code></pre>
+      <dl class="io"><dt>Reads</dt><dd><code>h_inclRecoJetPt_inclRecoMuonTag_triggerOn</code> (pp SingleMuon 2026-10-6), <code>bPuritySys_total_PFJets_pp.root</code>, the JEU file</dd>
+      <dt>Writes</dt><dd><code>rootFiles/MuTagMuTrigBJetSpectra/Data/bJetSpectrum_PFJets_pp.root</code></dd>
+      <dt>Note</dt><dd class="an"><code>bJetSpectrum_sysBreakdown_PFJets_pp</code></dd></dl>
+    </div>
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step 2/4 · <span class="tag">RooUnfold</span></div>
+      <h4>Unfold (Bayes, N = 3, data-driven prior)</h4>
+      <p>The axis is <code>[20,70) [70,80) | 80 100 120 150 200 | [200,500]</code> (<code>bJetUnfoldExt.h</code>), with reco floor 70 and response outliers clipped at 100× the column median. The prior tilt k is refitted iteratively (about −0.19).</p>
+      <pre class="cmd"><code>root -l -b -q 'unfoldBJetSpectrum_caloJets_pp.C("PFJets")'</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>rootFiles/CorrectedBJetSpectra/Data/unfoldedBJetSpectrum_PFJets_pp.root</code></dd>
+      <dt>Note</dt><dd class="an"><code>unfold_PFJets_pp_response</code>, <code>unfold_PFJets_pp_measuredVsUnfolded</code>, <code>unfoldedBJetSpectrum_sysBreakdown_PFJets_pp</code></dd></dl>
+    </div>
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step 3/4</div>
+      <h4>Muon reco efficiency correction</h4>
+      <pre class="cmd"><code>root -l -b -q 'correctMuonRecoEff_caloJets_pp.C("PFJets")'</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>bJetSpectrum_muRecoCorr_PFJets_pp.root</code></dd>
+      <dt>Note</dt><dd class="an"><code>bJetSpectrum_muRecoCorr_sysBreakdown_PFJets_pp</code></dd></dl>
+    </div>
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step 4/4</div>
+      <h4>Divide by the muon-tag frequency → all b jets</h4>
+      <p>For PF, f = tagged b / all b at gen level, taken from the response itself (<code>"responseTagOverGen"</code>).</p>
+      <pre class="cmd"><code>root -l -b -q 'correctMuonTagFrequency_caloJets_pp.C("PFJets")'</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>bJetSpectrum_inclusive_PFJets_pp.root</code> (<code>h_bJetPt_inclusive</code>, <code>h_muTagFrequency</code>)</dd>
+      <dt>Note</dt><dd class="an"><code>muonTagFrequency_PFJets_pp</code>, <code>bJetSpectrum_inclusive_sysBreakdown_PFJets_pp</code>; table <code>tab:bChain_pp</code> (the <code>06_ppBChain</code> logs)</dd></dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8 ============ -->
+<section class="stage" id="s8">
+  <div class="stage-head"><span class="stage-num">8</span><h2>PbPb b-jet chain and Bayes systematics</h2></div>
+  <p class="stage-why">This is the same procedure per class, plus the step that forms the ratios. The tag frequency is f(c) = f<sub>pp</sub> × ε<sub>μ</sub>(c) / 0.9708, since PYTHIA+HYDJET's own f is biased.</p>
+  <div class="flow">
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step · <span class="tag">RooUnfold</span></div>
+      <h4>PbPb spectrum × purity, unfold (N = 1), ÷ f, ÷ N<sub>Z</sub>, ratios</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q 'bJetChain_caloJets_PbPb.C("dedicated","PFJets","")'</code></pre>
+      <dl class="io">
+        <dt>Reads</dt><dd>PbPb SingleMuon 2026-9-24, PbPb b response (SIB 2026-2-18), <code>bPuritySys_PFJets_PbPb.root</code>, <code>bJetSpectrum_inclusive_PFJets_pp.root</code>, <code>inclJetsPerZSys_PF_MBcaloMatched_JEUppCorr.root</code>, N<sub>Z</sub> file</dd>
+        <dt>Writes</dt><dd><code>rootFiles/BJetPerZ_PFJets/bJetChain_PFJets_PbPb_dedicatedPurity.root</code> (<code>bJetPt_unf_*</code>, <code>bJetsPerZ_*</code>, <code>bPurity_*</code>, <code>muTagFreq_*</code>, <code>priorTilt_*</code>)</dd>
+        <dt>Note</dt><dd class="an"><code>bJetUnfold_{0to10,10to30,30to50,50to80}pct</code>, <code>bPurity_vsJetPt_PFJets</code></dd>
+      </dl>
+    </div>
+    <div class="step k-input" data-kind="input">
+      <div class="kind">Loop · <span class="tag">RooUnfold</span></div>
+      <h4>Re-tune the b-jet iteration count</h4>
+      <p>Minimum MSE over 80-200 GeV, using the PbPb even/odd halves and a same-sample data-like closure for pp. It reads the chain file, so the order is: chain, then this macro, then edit <code>bNIterPP</code> / <code>bNIterPbPb</code> in <code>bJetUnfoldExt.h</code>, then rerun stages 7-8 if N changed. Current values: pp 3, PbPb 1/1/1/1.</p>
+      <pre class="cmd"><code>cd src/unfoldTest &amp;&amp; root -l -b -q optimalIterations_bJets_PF.C</code></pre>
+    </div>
+    <div class="step k-sys" data-kind="sys" id="s8b">
+      <div class="kind">Systematics · <span class="tag">RooUnfold</span></div>
+      <h4>b jets per Z, R<sub>Z</sub>, b/inclusive, R<sub>CP</sub>, b fraction</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q 'bJetsPerZSys_PF_PbPb.C(true,"PFJets")'</code></pre>
+      <dl class="io">
+        <dt>Sources</dt><dd>bPurity, JEU, JER, iterations (N±1), responseStat, muonTagFreq, muonEff, NZstat, massWindow, prior, recoFloor (70→80), plus the inclusive sources for b/inclusive</dd>
+        <dt>Writes</dt><dd><code>rootFiles/systematics/bJetsPerZSys_PF_MBcaloMatched_JEUppCorr.root</code> (the <code>"bayes"</code> variant)</dd>
+        <dt>Note</dt><dd class="an"><code>bJetsPerZ_PF_spectra_withSys_JEUppCorr</code>, <code>bJetsPerZ_PF_{PbPbOverPP,RCP}_withSys</code>, <code>bOverIncl_PF_{PbPbOverPP,RCP}_withSys</code>, <code>bJetFraction_PF_withSys</code>, <code>bJetsPerZSys_PF_MBcaloMatched_{b,bOverIncl}_PbPbOverPP</code>, <code>…_{b_spectra,b_RCP,bOverIncl_RCP,bFraction}</code>; table <code>tab:sysBSummary</code> (<code>09_bJetSys/log_bJetsPerZSys.txt</code>)</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 9 ============ -->
+<section class="stage" id="s9">
+  <div class="stage-head"><span class="stage-num">9</span><h2>Reverse unfolding (b-jet nominal)</h2></div>
+  <p class="stage-why">The response is reweighted offline so its reco side matches data, and its gen side is taken as truth. The nominal is the Bayes value × reverse/Bayes. Prior and iterations are dropped, <code>belowFloorWeight</code> replaces recoFloor, and an <code>unfoldingBias</code> from the even/odd data-like closure is added.</p>
+  <div class="flow">
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step · <span class="tag">RooUnfold</span></div>
+      <h4>Reco-side weights, pp and PbPb</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q reverseUnfoldReweight_PF_pp.C
+root -l -b -q 'reverseUnfoldReweight_PF_PbPb.C("pow")'</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>CorrectedBJetSpectra/Data/reverseUnfold_PFJets_pp.root</code>, <code>BJetPerZ_PFJets/reverseUnfold_PFJets_PbPb.root</code></dd>
+      <dt>Figures</dt><dd><code>12_reverseUnfold/</code>: <code>recoWeight*.pdf</code>, <code>reverseOverBayes.pdf</code>, <code>RZ_bayesVsReverse.pdf</code>, <code>closure.pdf</code></dd></dl>
+    </div>
+    <div class="step k-chain" data-kind="chain">
+      <div class="kind">Chain step · <span class="tag">RooUnfold</span></div>
+      <h4>Independent-half closure</h4>
+      <pre class="cmd"><code>cd src/unfoldTest
+root -l -b -q closureReverseUnfold_evenOdd_PF.C</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><code>rootFiles/unfoldTest/closureReverseUnfold_evenOdd_PF.root</code>, <code>12_reverseUnfold/closure_evenOdd.pdf</code></dd></dl>
+    </div>
+    <div class="step k-sys" data-kind="sys">
+      <div class="kind">Systematics · final b-jet file</div>
+      <h4>Assemble the nominal result</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q reverseUnfoldSys_PF.C</code></pre>
+      <dl class="io"><dt>Writes</dt><dd><b><code>rootFiles/systematics/bJetsPerZSys_PF_MBcaloMatched_JEUppCorr_reverseUnfold.root</code></b></dd></dl>
+      <div class="flag"><b>Open.</b> The even/odd response-statistics floor (5-16% at 80-150 GeV in 10-30% and 30-50%) is not yet a systematic.</div>
+    </div>
+    <div class="step k-diag diag" data-kind="diag">
+      <div class="kind">Alternative · not nominal</div>
+      <h4>Forward folding (genFit) and gen-level spectra</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q genFitUnfoldSys_PF.C                 # → …_JEUppCorr_genFit.root, 13_genFit/
+root -l -b -q plotReverseUnfoldGenSpectra_PF.C
+root -l -b -q 'plotBJetRZ_compareVariants_PF.C(…)'  # nominal vs any variant tag</code></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 10 ============ -->
+<section class="stage" id="s10">
+  <div class="stage-head"><span class="stage-num">10</span><h2>Results figures</h2></div>
+  <p class="stage-why">These read <code>bJetsPerZSys_…_reverseUnfold.root</code> and <code>inclJetsPerZSys_PF_MBcaloMatched_JEUppCorr.root</code>. Every macro defaults to <code>"reverseUnfold"</code>; pass <code>"bayes"</code> for the old file. Results are reported at 80-200 GeV. Figures go to <code>figures/fullChain_PF_MBcaloMatched/12_reverseUnfold/</code>.</p>
+  <div class="flow">
+    <div class="step k-an" data-kind="an">
+      <div class="kind">Result</div>
+      <h4>R<sub>Z</sub> b vs inclusive, double ratio, combined results figure</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q plotRZ_bVsInclusive_PF.C                        # (false,"reverseUnfold","row") for 1x4
+root -l -b -q plotDoubleRatio_bOverIncl_PF.C                  # R_Z(b)/R_Z(incl)
+root -l -b -q 'plotDoubleRatio_bOverIncl_PF.C(false,"RCP")'   # R_CP version
+root -l -b -q plotResults_RZandDoubleRatio_PF.C               # talk/paper results figure</code></pre>
+    </div>
+    <div class="step k-an" data-kind="an">
+      <div class="kind">Result · comparisons</div>
+      <h4>Against ATLAS, LIDO and CMS 2.76 TeV</h4>
+      <pre class="cmd"><code>cd src/calculateBJetsPerZ
+root -l -b -q plotBJetRZ_vsATLAS_PF.C                # b-jet R_Z vs ATLAS 2204.13530 + LIDO
+root -l -b -q 'plotBJetRZ_vsATLAS_PF.C(true)'        # inclusive
+root -l -b -q plotDoubleRatio_vsATLAS_PF.C
+root -l -b -q plotBJetRZ_0to80_vsCMS276.C
+cd src/calculateJetsPerZ
+root -l -b -q plotRZ_vsPublished_grid_PF.C</code></pre>
+      <p>For the comparison in the ATLAS classes (0-20 / 20-50 / 50-80%), run the separate chain listed in MACROS.md, which uses the <code>"ATLAS"</code> argument on each step.</p>
+    </div>
+    <div class="step k-an" data-kind="an">
+      <div class="kind">Result · per-class figures</div>
+      <h4>Spectra per Z, R<sub>Z</sub> grids, systematic breakdown</h4>
+      <pre class="cmd"><code>cd src/calculateJetsPerZ
+root -l -b -q 'plotSpectrumPerZ_oneClass_PF.C("C1","incl")'
+root -l -b -q 'plotSpectrumPerZ_oneClass_PF.C("C1","b","PF_MBcaloMatched_JEUppCorr_reverseUnfold")'
+root -l -b -q 'plotRZ_grid_PF.C("incl")'
+root -l -b -q 'plotRZ_grid_PF.C("b","PF_MBcaloMatched_JEUppCorr_reverseUnfold")'
+root -l -b -q plotRZSysBreakdown_PF.C
+cd src/plots/bPurity &amp;&amp; root -l -b -q 'plotBPurity_onePanel_PF.C("C1")'
+cd src/plots/glauber &amp;&amp; root -l -b -q plotNcollFromNZ_withSys.C</code></pre>
+      <div class="flag"><b>Check.</b> The default tag of <code>plotRZ_grid_PF.C</code> and <code>plotSpectrumPerZ_oneClass_PF.C</code> is the Bayes file (<code>PF_MBcaloMatched_JEUppCorr</code>). Pass the <code>_reverseUnfold</code> tag explicitly for the b lane.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 11 ============ -->
+<section class="stage" id="s11">
+  <div class="stage-head"><span class="stage-num">11</span><h2>Analysis note AN-23-055</h2></div>
+  <p class="stage-why">The note lives in <code>~/Analysis/AN-23-055</code>, with one section file per topic in <code>src/</code> and figures copied to <code>figures_updated/PF/&lt;topic&gt;/</code>. The numbers in its tables come from the run logs above.</p>
+  <div class="flow">
+    <div class="step k-an" data-kind="an">
+      <div class="kind">Note</div>
+      <h4>Copy figures, update tables, build</h4>
+      <pre class="cmd"><code>cp figures/fullChain_PF_MBcaloMatched/&lt;NN_step&gt;/*.pdf ~/Analysis/AN-23-055/figures_updated/PF/&lt;topic&gt;/
+cd ~/Analysis/AN-23-055
+latexmk -pdf compile.tex          # -f after deleting aux files
+cp compile.pdf AN-23-055.pdf</code></pre>
+      <div class="tscroll"><table class="t">
+        <tr><th>Section</th><th>Comes from stage</th></tr>
+        <tr><td>DataSamples</td><td>0 (trigger efficiency)</td></tr>
+        <tr><td>JetReconstruction, MuonReconstruction</td><td>2</td></tr>
+        <tr><td>ZBosonCounting</td><td>3</td></tr>
+        <tr><td>InclusiveJets</td><td>5</td></tr>
+        <tr><td>Unfolding</td><td>4</td></tr>
+        <tr><td>BJetIdentification</td><td>6</td></tr>
+        <tr><td>BJetSpectrum</td><td>7, 8</td></tr>
+        <tr><td>SystematicUncertainties</td><td>5, 6, 8, 9</td></tr>
+        <tr><td>Results</td><td>5, 9, 10</td></tr>
+        <tr><td>Appendices: PtRelFits, Closure, SystematicsPlots, UncorrelatedMuons, Kinematics</td><td>6; 4 and 8; 6-8; 6; 2 and 3</td></tr>
+      </table></div>
+      <div class="flag"><b>Out of date.</b> The note's Results and BJetSpectrum figures still come from the Bayes file (<code>…_JEUppCorr.root</code>, folders <code>08</code>/<code>09</code>). The nominal has been the reverse unfolding since 2026-10-09 (<code>12_reverseUnfold/</code>). The note's <code>flowDiagram.pdf</code> has no producer; this page could replace it.</div>
+    </div>
+  </div>
+</section>
+
+<section class="stage" id="gaps">
+  <div class="stage-head"><span class="stage-num">!</span><h2>Known gaps in the current chain</h2></div>
+  <div class="conv">
+    <ul class="tight">
+      <li><b>Mixed scan generations.</b> October data are used with February PYTHIA and PYTHIA+HYDJET templates and responses (SIB). Plain-PF rescans are configured.</li>
+      <li><b>PbPb mu12 trigger weight is missing.</b> PbPb b results are low by 1.14 / 1.07 / 1.04 / 1.02 (central to peripheral). The fix is in the same rescan batch.</li>
+      <li><b>0-10% purity.</b> It is degenerate with UE axis smearing. The planned scan adds the muon impact parameter and ptRel vs muon p<sub>T</sub>. <code>axisSigmaExtra_dR_PF_PbPb.h</code> is still all zeros.</li>
+      <li><b>Fake ptRel (T2+T3)</b> is a fixed fit component with no systematic. The uncertainty definition is still undecided.</li>
+      <li><b>Muon efficiency in central PbPb.</b> Simulation and tag-and-probe differ by 11% in 0-10%.</li>
+      <li><b>Central inclusive below 130 GeV.</b> Systematics reach 50-90%.</li>
+      <li><b>Response-statistics floor</b> from the even/odd test is not yet a systematic.</li>
+      <li><b>No provenance</b> on the main scans (<code>pp_scan</code>, <code>PbPb_scan</code>, <code>PYTHIA_scan</code>, <code>PYTHIAHYDJET_scan</code>). Generation checks rely on the <code>h_mixedMuonPtRel_recoJetPt</code> marker.</li>
+      <li><b>Hand-copied constants.</b> Stitch edges, inclusive N<sub>iter</sub>, b N<sub>iter</sub> and the simulation muon efficiencies are hard-coded. Recheck them after any rescan.</li>
+    </ul>
+  </div>
+</section>
+</main>
+</div>
+</div>
+
+<script>
+(function(){
+  // copy buttons on every command block
+  document.querySelectorAll('pre.cmd').forEach(function(pre){
+    var b=document.createElement('button'); b.className='copy'; b.type='button'; b.textContent='Copy';
+    b.addEventListener('click',function(){
+      var txt=pre.querySelector('code').innerText;
+      var done=function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1200)};
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(txt).then(done,function(){sel(pre)});
+      } else sel(pre);
+    });
+    pre.appendChild(b);
+  });
+  function sel(pre){var r=document.createRange();r.selectNodeContents(pre.querySelector('code'));var s=getSelection();s.removeAllRanges();s.addRange(r);}
+  // kind filter (an = steps carrying note figures)
+  var state={};
+  try{state=JSON.parse(localStorage.getItem('flowFilter')||'{}')}catch(e){}
+  var chips=document.querySelectorAll('.chip[data-f]');
+  function apply(){
+    chips.forEach(function(c){c.setAttribute('aria-pressed',state[c.dataset.f]===false?'false':'true')});
+    document.querySelectorAll('[data-kind]').forEach(function(el){
+      el.classList.toggle('off',state[el.dataset.kind]===false);
+    });
+    try{localStorage.setItem('flowFilter',JSON.stringify(state))}catch(e){}
+  }
+  chips.forEach(function(c){c.addEventListener('click',function(){state[c.dataset.f]=(state[c.dataset.f]===false);apply()})});
+  apply();
+})();
+</script>

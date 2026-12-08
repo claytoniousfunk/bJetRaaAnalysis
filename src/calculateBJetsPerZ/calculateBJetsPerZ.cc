@@ -10,7 +10,7 @@
 #include "RooUnfoldResponse.h"
 #include "RooUnfoldBayes.h"
 #endif
-
+TH1D *h_bJetPt_corr_pp, *h_bJetPt_corr_C4, *h_bJetPt_corr_C3, *h_bJetPt_corr_C2, *h_bJetPt_corr_C1;
 TFile *file_PbPb_MinBias, *file_pp_MinBias;
 TFile *file_PbPb_SingleMuon, *file_pp_SingleMuon;
 TFile *file_PbPb_HardProbes_jet100, *file_PbPb_HardProbes_jet80, *file_PbPb_HardProbes_jet60;
@@ -66,6 +66,34 @@ double muRelPtAxis[M] = {0.0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0,1.1,1.2,1.3
 // not treated identically.
 bool doFakePtRelSubtraction = true;
 
+// Unfold the measured muon-tagged b-jet spectra (h_bJetPt_muTag_muTrig_*, after
+// the b purity, before any efficiency correction), as calculateJetsPerZ.cc's
+// doUnfolding does for inclusive jets. false -> the measured spectra are used
+// as they are. Details at unfoldBJetSpectrum.
+bool doBJetUnfolding = false;
+
+int N_iter_bJet_pp = 2;
+int N_iter_bJet_C4 = 2;
+int N_iter_bJet_C3 = 3;
+int N_iter_bJet_C2 = 4;
+int N_iter_bJet_C1 = 5;
+
+// Muon-tagged b-jet responses, PF jets, matching the PF SingleMuon data. These
+// scans ran with the muon-tag filter on the whole scan (onlyMuTaggedJets), so
+// the plain _var_bJets matrices contain muon-tagged jets only. "NoTrigger": the
+// tag does not require the muon to fire the trigger, whereas the data spectra do.
+// Read-only files from the sibling repo.
+TString bUnfoldResponseFile_pp =
+  "/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/response/"
+  "PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_vzReweight_jetTrkMaxFilter_"
+  "removeHYDJETjet0p35CutOnGen_2026-2-18_muTaggedJetsNoTrigger.root";
+TString bUnfoldResponseFile_PbPb =
+  "/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/"
+  "PYTHIAHYDJET_response_DiJet_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_"
+  "leadingXjetDumpFilter_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_weightCut_2026-2-18_muTaggedJetsNoTrigger.root";
+// pp name; PbPb appends _C1.._C4
+TString bUnfoldResponseHist = "h_matchedRecoJetPt_genJetPt_var_bJets";
+
 
 
 void openTemplateFitterFiles(){
@@ -82,7 +110,8 @@ void openTemplateFitterFiles(){
   file_PbPb_HardProbes_jet100 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PbPb/latest/PbPb_HardProbes_Jet100HLT_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-5-5.root");
   file_PbPb_SingleMuon = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PbPb/latest/PbPb_SingleMuon_mu12_pTmu-15to999_tight_mu12TriggerEfficiencyCorrection_jetTrkMaxFilter_WDecayFilter_2026-5-4.root");
   file_PbPb_MinBias = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PbPb/latest/PbPb_MinBias_mu12_pTmu-15to999_tight_WDecayFilter_2026-4-8.root");
-  file_PbPb_SingleMuon = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PbPb/latest/PbPb_SingleMuon_mu12_pTmu-15_tight_mu12TriggerEfficiencyCorrection_WDecayFilter_2026-2-12.root");
+  //file_PbPb_SingleMuon = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PbPb/latest/PbPb_SingleMuon_mu12_pTmu-15_tight_mu12TriggerEfficiencyCorrection_WDecayFilter_2026-2-12.root");
+  file_PbPb_SingleMuon = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PbPb/PbPb_SingleMuon_manualJEC_mu12_pTmu-15to999_tight_jetTrkMaxFilter_WDecayFilter_2026-9-24.root"); // updated, could effect counts
 
   file_PYTHIA = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/PYTHIA_DiJet_pThat-30_mu12_pTmu-15_tight_mu12TriggerEfficiencyCorrection_vzReweight_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-2-11.root");
   file_PH_DiJet = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/PYTHIAHYDJET_DiJet_pThat-30_mu12_pTmu-15_tight_mu12TriggerEfficiencyCorrection_vzReweight_hiBinReweight_hiBinShift-10_leadingXjetDumpFilter_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_WDecayFilter_weightCut_2026-2-12.root");
@@ -808,6 +837,8 @@ double templateFitter(bool isData = 1,
 // boundaries and the new fit windows are exact.
 const int N_jetPtAxisEdges = 10;
 double jetPtAxisEdges[N_jetPtAxisEdges] = {60,70,80,90,100,120,150,200,300,500};
+// const int N_jetPtAxisEdges = 8;
+// double jetPtAxisEdges[N_jetPtAxisEdges] = {80,90,100,120,150,200,300,500};
 
 // First bin to quote. Bins below this are the buffer described above.
 const double quoteFromPt = 80.;
@@ -822,9 +853,10 @@ string output_file_string = "";
 // and BEFORE the corrFactor_1 division -- so what gets unfolded is the measured
 // b-jet yield itself, matched to a b-jet response matrix.
 //
-// The matrix is h_matchedRecoJetPt_genJetPt_var_bJets{,_C1..C4}, booked by the
-// response scans on the variable-width axis below (their ptAxis1). X is reco,
-// Y is gen, following PYTHIA_scan_response.C's Fill(matchedRecoJetPt, genPt, w).
+// The matrix is bUnfoldResponseHist{,_C1..C4} from the muon-tagged response
+// scans set at the top of the file, booked on the variable-width axis below
+// (their ptAxis1). X is reco, Y is gen, following PYTHIA_scan_response.C's
+// Fill(matchedRecoJetPt, genPt, w).
 //
 // AXIS MISMATCH, and how it is handled. The matrix spans 60-500 in 9 bins;
 // this analysis' spectra start at 80, on jetPtAxisEdges, which is exactly the
@@ -836,29 +868,13 @@ string output_file_string = "";
 // would silently attribute a 70 GeV jet reconstructed at 85 to a >=80 GeV
 // truth bin.
 //
-// PF jets. The response files below are the PF manual-JEC pair; the forest
-// applies the AK4PF JEC to calo jets too, so a calo run needs the _caloJets
-// files and useManualJEC, which is a separate configuration.
-bool doBJetUnfolding = true;
-
-int N_iter_bJet_pp = 1;
-int N_iter_bJet_C4 = 1;
-int N_iter_bJet_C3 = 1;
-int N_iter_bJet_C2 = 1;
-int N_iter_bJet_C1 = 1;
+// PF jets, to match the PF SingleMuon data. A muon-tagged calo jet carries a
+// very different energy response (the calorimeter barely sees the muon), so a
+// calo run needs calo responses and calo data throughout.
 
 // must match ptAxis1 in src/scanning/PYTHIA/PYTHIA_scan_response.C
 const int N_respEdge = 10;
 double respAxis[N_respEdge] = {60,70,80,90,100,120,150,200,300,500};
-
-TString bUnfoldResponseFile_pp =
-  "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIA/"
-  "PYTHIA_DiJet_response_manualJEC_pThat-15_mu12_pTmu-15_tight_"
-  "jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-21.root";
-TString bUnfoldResponseFile_PbPb =
-  "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIAHYDJET/"
-  "PYTHIAHYDJET_response_DiJet_manualJEC_pThat-15_mu12_pTmu-15_tight_vzReweight_"
-  "hiBinReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-21.root";
 
 // Crop the response's reco axis to the analysis axis, keeping the full gen
 // axis. The offset is derived rather than hard-coded: with jetPtAxisEdges now
@@ -1935,18 +1951,20 @@ void constructBJetSpectra(){
     }
 
     TH2D *hR_pp, *hR_C4, *hR_C3, *hR_C2, *hR_C1;
-    f_bResp_pp  ->GetObject("h_matchedRecoJetPt_genJetPt_var_bJets",   hR_pp);
-    f_bResp_PbPb->GetObject("h_matchedRecoJetPt_genJetPt_var_bJets_C4",hR_C4);
-    f_bResp_PbPb->GetObject("h_matchedRecoJetPt_genJetPt_var_bJets_C3",hR_C3);
-    f_bResp_PbPb->GetObject("h_matchedRecoJetPt_genJetPt_var_bJets_C2",hR_C2);
-    f_bResp_PbPb->GetObject("h_matchedRecoJetPt_genJetPt_var_bJets_C1",hR_C1);
-    if(!hR_pp || !hR_C1){
-      printf("FATAL: h_matchedRecoJetPt_genJetPt_var_bJets missing -- the response\n"
-             "       scan predates the variable-width matrices.\n");
+    f_bResp_pp  ->GetObject(bUnfoldResponseHist,          hR_pp);
+    f_bResp_PbPb->GetObject(bUnfoldResponseHist + "_C4",  hR_C4);
+    f_bResp_PbPb->GetObject(bUnfoldResponseHist + "_C3",  hR_C3);
+    f_bResp_PbPb->GetObject(bUnfoldResponseHist + "_C2",  hR_C2);
+    f_bResp_PbPb->GetObject(bUnfoldResponseHist + "_C1",  hR_C1);
+    if(!hR_pp || !hR_C4 || !hR_C3 || !hR_C2 || !hR_C1){
+      printf("FATAL: %s{,_C1..C4} missing from the b-jet response files -- the\n"
+             "       scan predates the variable-width matrices.\n", bUnfoldResponseHist.Data());
       return;
     }
 
-    printf("\n  b-jet unfolding, variable-width response, unfolded/measured:\n");
+    printf("\n  b-jet unfolding, %s, unfolded/measured:\n", bUnfoldResponseHist.Data());
+    printf("    pp  : %s\n    PbPb: %s\n", bUnfoldResponseFile_pp.Data(), bUnfoldResponseFile_PbPb.Data());
+
     h_bJetPt_muTag_muTrig_pp = unfoldBJetSpectrum(h_bJetPt_muTag_muTrig_pp,hR_pp,N_iter_bJet_pp,"pp");
     h_bJetPt_muTag_muTrig_C4 = unfoldBJetSpectrum(h_bJetPt_muTag_muTrig_C4,hR_C4,N_iter_bJet_C4,"C4");
     h_bJetPt_muTag_muTrig_C3 = unfoldBJetSpectrum(h_bJetPt_muTag_muTrig_C3,hR_C3,N_iter_bJet_C3,"C3");
@@ -1958,9 +1976,9 @@ void constructBJetSpectra(){
                           h_bJetPt_muTag_muTrig_C2, h_bJetPt_muTag_muTrig_C3,
                           h_bJetPt_muTag_muTrig_C4);
   }
+  
 
 
-  TH1D *h_bJetPt_corr_pp, *h_bJetPt_corr_C4, *h_bJetPt_corr_C3, *h_bJetPt_corr_C2, *h_bJetPt_corr_C1;
 
   h_bJetPt_corr_pp = (TH1D*) h_bJetPt_muTag_muTrig_pp->Clone("h_bJetPt_corr_pp");
   h_bJetPt_corr_C4 = (TH1D*) h_bJetPt_muTag_muTrig_C4->Clone("h_bJetPt_corr_C4");
@@ -1969,21 +1987,26 @@ void constructBJetSpectra(){
   h_bJetPt_corr_C1 = (TH1D*) h_bJetPt_muTag_muTrig_C1->Clone("h_bJetPt_corr_C1");
 
 
-  h_bJetPt_corr_pp->Scale(1./0.9708);
-  h_bJetPt_corr_pp->Divide(corrFactor_1_pp);
+  //h_bJetPt_corr_pp->Scale(1./0.9708);
+  //h_bJetPt_corr_pp->Divide(corrFactor_1_pp);
   
-  h_bJetPt_corr_C4->Scale(1./0.9778);
-  h_bJetPt_corr_C4->Divide(corrFactor_1_C4);
+  //h_bJetPt_corr_C4->Scale(1./0.9778);
+  //h_bJetPt_corr_C4->Divide(corrFactor_1_C4);
+  //h_bJetPt_corr_C4->Divide(corrFactor_1_pp);
 
-  h_bJetPt_corr_C3->Scale(1./0.9856);
-  h_bJetPt_corr_C3->Divide(corrFactor_1_C3);
+  //h_bJetPt_corr_C3->Scale(1./0.9856);
+  //h_bJetPt_corr_C3->Divide(corrFactor_1_C3);
+  //h_bJetPt_corr_C3->Divide(corrFactor_1_pp);
 
-  h_bJetPt_corr_C2->Scale(1./0.9069);
-  h_bJetPt_corr_C2->Divide(corrFactor_1_C2);
+  //h_bJetPt_corr_C2->Scale(1./0.9069);
+  //h_bJetPt_corr_C2->Divide(corrFactor_1_C2);
+  //h_bJetPt_corr_C2->Divide(corrFactor_1_pp);
 
-  h_bJetPt_corr_C1->Scale(1./0.8627);
-  h_bJetPt_corr_C1->Divide(corrFactor_1_C1);
+  //h_bJetPt_corr_C1->Scale(1./0.8627);
+  //h_bJetPt_corr_C1->Divide(corrFactor_1_C1);
+  //h_bJetPt_corr_C1->Divide(corrFactor_1_pp);
 
+  
 
 
   TH1D *bFraction_C4 = (TH1D*) h_bJetPt_corr_C4->Clone("bFraction_C4");
@@ -2005,10 +2028,10 @@ void constructBJetSpectra(){
   leg->SetTextSize(0.04);
   //leg->AddEntry(r_mcBJetPt_pp,"PYTHIA","l");
   //leg->AddEntry(h_jetPt_pp,"pp","p");
-  leg->AddEntry(h_jetPt_C4,"PbPb 50-80%","p");  
-  leg->AddEntry(h_jetPt_C3,"PbPb 30-50%","p");
-  leg->AddEntry(h_jetPt_C2,"PbPb 10-30%","p");
-  leg->AddEntry(h_jetPt_C1,"PbPb 0-10%","p");
+  leg->AddEntry(bFraction_C4,"PbPb 50-80%","p");  
+  leg->AddEntry(bFraction_C3,"PbPb 30-50%","p");
+  leg->AddEntry(bFraction_C2,"PbPb 10-30%","p");
+  leg->AddEntry(bFraction_C1,"PbPb 0-10%","p");
 
   TCanvas *canv_bFraction = new TCanvas("canv_bFraction","canv_bFraction",700,700);
   canv_bFraction->cd();
@@ -2022,7 +2045,7 @@ void constructBJetSpectra(){
   bFraction_C3->GetYaxis()->SetTitleOffset(2.);
   bFraction_C3->GetYaxis()->SetTitle("#frac{1}{#it{N}_{Z}^{PbPb}} #frac{d#it{N}_{jet}^{PbPb}}{d#it{p}_{T}} #scale[3.0]{/} #frac{1}{#it{N}_{Z}^{pp}} #frac{d#it{N}_{jet}^{pp}}{d#it{p}_{T}}");
   bFraction_C3->GetXaxis()->SetTitle("Jet #it{p}_{T} [GeV]");
-  bFraction_C3->GetYaxis()->SetRangeUser(0,2);
+  bFraction_C3->GetYaxis()->SetRangeUser(0,2.5); // 0-10% reaches 2.2 at 80-90 GeV
   
   bFraction_C3->GetXaxis()->SetRangeUser(80,300);
   //bFraction_C3->GetYaxis()->SetRangeUser(0,0.05);
@@ -2079,7 +2102,7 @@ void runTemplateFitter(){
 }
 
 
-int main(){
+int calculateBJetsPerZ(){
 
   std::cout << "\n\n===== Calculate B Jets Per Z =====\n\n";
 

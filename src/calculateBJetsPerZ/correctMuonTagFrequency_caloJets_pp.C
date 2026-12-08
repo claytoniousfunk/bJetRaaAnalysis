@@ -333,7 +333,7 @@ void correctMuonTagFrequency_caloJets_pp(const char *coll = "")
     fr->GetYaxis()->SetTitle(fSource == "scanGenTag" ? "fraction of b jets with a gen muon tag" : "fraction of b jets with a muon tag");
     fr->GetXaxis()->SetTitleSize(0.048); fr->GetYaxis()->SetTitleSize(0.048);
     fr->GetXaxis()->SetLabelSize(0.040); fr->GetYaxis()->SetLabelSize(0.040); fr->GetYaxis()->SetTitleOffset(1.35);
-    drawUnderflowBand(0., 1.6*ymax, 0.05*ymax);
+    // no underflow shading or label (2026-12-04, user)
     TH1D *dB = (TH1D*) fB->Clone("dB"), *dF = (TH1D*) fFC->Clone("dF"), *dG = (TH1D*) fGS->Clone("dG"), *dS = (TH1D*) fShift->Clone("dS");
     styleH(dB, "#000000", markFilledCircle, 1.3);
     styleH(dF, "#0072B2", markOpenSquare, 1.2);
@@ -342,7 +342,7 @@ void correctMuonTagFrequency_caloJets_pp(const char *coll = "")
     for(int i = 1; i <= NPt; i++) if(dS->GetBinContent(i) <= 0.) dS->SetBinContent(i, -999.);
     if(haveFCGS){ dF->Draw("E1 X0 same"); dG->Draw("E1 X0 same"); dS->Draw("P same"); }
     TH1D *dGT = nullptr;
-    if(fGenTag && fSource != "scanGenTag"){
+    if(false && fGenTag && fSource != "scanGenTag"){   // comparison curve (calo-matched scan) not drawn since 2026-12-04 (user)
       dGT = (TH1D*) fGenTag->Clone("dGT"); dGT->SetDirectory(nullptr);
       for(int i = 0; i <= NPt+1; i++) dGT->SetBinError(i, 0.);
       styleLine(dGT, "#999999", 2); dGT->SetLineStyle(2); dGT->Draw("HIST same");
@@ -356,13 +356,13 @@ void correctMuonTagFrequency_caloJets_pp(const char *coll = "")
       leg->AddEntry(dS, Form("tagged g#rightarrowb#bar{b} share + %.3f (not used)", gsShift), "p");
     }
     if(dGT) leg->AddEntry(dGT, fSource == "responseTagOverGen" ? "calo-matched scan (comp.)" : "all b, gen-muon tag (comparison)", "l");
-    leg->Draw();
+    if(haveFCGS || dGT) leg->Draw();   // a one-entry legend says nothing
     TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.038);
     la.DrawLatex(0.18, 0.88, "PYTHIA, pp 5.02 TeV");
     la.SetTextSize(0.030);
     if(fSource == "scanRecoTag") la.DrawLatex(0.18, 0.83, "reco tight muon #it{p}_{T} > 15 GeV, |#eta| < 2, #DeltaR < 0.4 (gen jets)");
     else if(haveFCGS) la.DrawLatex(0.18, 0.83, "gen muon #it{p}_{T} > 15 GeV, #DeltaR < 0.4");
-    else if(fSource == "responseTagOverGen") la.DrawLatex(0.18, 0.83, "muon-tagged / all b jets of the unfolding response");
+    else if(fSource == "responseTagOverGen") {}   // no label (2026-12-04, user)
     else {
       la.DrawLatex(0.18, 0.83, Form("PROVISIONAL: reco-#mu-tagged / all matched b jets, #div %.4f", effMuMC));
       la.DrawLatex(0.18, 0.79, "(gen-muon tag needs the fixed-scan rerun)");

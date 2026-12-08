@@ -116,7 +116,7 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
     gPad->RedrawAxis();
   }
   g1.titles(c1, "Generator-level jet #it{p}_{T} (GeV)", "Unfolded / truth", 0.060, 0.020, 0.030);
-  g1.cmsLabel(c1, "Simulation Internal", "Inclusive jets, truth #times #it{p}_{T}^{+0.3} (clamped below 40 GeV), at #it{N}_{opt},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
+  g1.cmsLabel(c1, "Simulation Internal", "Inclusive jets, truth #times #it{p}_{T}^{+0.3}, at #it{N}_{opt},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
   gSystem->mkdir("../../../figures/unfolding", kTRUE);
   if(!bOnly) savePdfTight(c1, "../../../figures/unfolding/dataLikeClosure_ratio_PF.pdf");
 
@@ -125,7 +125,7 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
   auto inclG = [&](const char *s, TGraph **g){ f->GetObject(Form("g_dlClosure_bias2_%s", s), g[0]); f->GetObject(Form("g_dlClosure_var_%s", s), g[1]); f->GetObject(Form("g_dlClosure_mse_%s", s), g[2]); };
   auto inclN = [&](const char *s){ TH1D *r = nullptr; f->GetObject(Form("h_dlClosure_uOverT_%s", s), r); int n = 0; sscanf(strstr(r->GetTitle(), "N_opt = ") + 8, "%d", &n); return n; };
   if(!bOnly) drawMSERow("cDL2", inclG, inclN, 15., "Sum over bins from 80 GeV",
-             "Inclusive jets, truth #times #it{p}_{T}^{+0.3} (clamped below 40 GeV),  #sqrt{#it{s}_{NN}} = 5.02 TeV", "../../../figures/unfolding/dataLikeClosure_mse_PF.pdf");
+             "Inclusive jets, truth #times #it{p}_{T}^{+0.3},  #sqrt{#it{s}_{NN}} = 5.02 TeV", "../../../figures/unfolding/dataLikeClosure_mse_PF.pdf");
   TFile *fb = TFile::Open(bIn);
   if(!fb || fb->IsZombie()){ printf("ERROR: %s did not open\n", bIn); return; }
   TVectorD *nb = nullptr; fb->GetObject("optimalN", nb);
@@ -142,9 +142,9 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
       for(int b = 1; b <= r->GetNbinsX(); b++) printf(" %.0f-%.0f:%+.1f", r->GetBinLowEdge(b), r->GetXaxis()->GetBinUpEdge(b), 100.*(r->GetBinContent(b) - 1.));
       printf("\n");
       gb.at(ix, 0)->cd();
-      TH1F *fr = gPad->DrawFrame(80., rLo, 200., rHi); gb.styleFrame(fr, ix, 0, 0.075);
+      TH1F *fr = gPad->DrawFrame(80., rLo, 300., rHi); gb.styleFrame(fr, ix, 0, 0.075);
       fr->GetXaxis()->SetLabelSize(0.075*gb.padW(0)/gb.padW(ix)); fr->GetXaxis()->SetNdivisions(505);
-      TLine *one = new TLine(80., 1., 200., 1.); one->SetLineStyle(2); one->SetLineWidth(2); one->SetLineColor(kGray + 2); one->Draw();
+      TLine *one = new TLine(80., 1., 300., 1.); one->SetLineStyle(2); one->SetLineWidth(2); one->SetLineColor(kGray + 2); one->Draw();
       TH1D *h = (TH1D*) r->Clone(Form("rb_%d", ix));
       for(int b = 1; b <= h->GetNbinsX(); b++) h->SetBinError(b, 0.);   // the residual only, as the inclusive row
       styleH(h, hexData, markFilledCircle, 2.0); h->SetLineWidth(3); h->Draw("P same");
@@ -153,9 +153,9 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
       gPad->RedrawAxis();
     }
     gb.titles(cb, "Generator-level jet #it{p}_{T} (GeV)", "Unfolded / truth", 0.060, 0.020, 0.030);
-    gb.cmsLabel(cb, "Simulation Internal", "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3} (clamped below 40 GeV), at #it{N}_{opt},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
+    gb.cmsLabel(cb, "Simulation Internal", "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3}, at #it{N}_{opt},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
     savePdfTight(cb, "../../../figures/unfolding/closureRatio_bJets_PF" + bTag + ".pdf");
   }
-  drawMSERow("cDLb", bG, bN, bXMax, "Mean over 80-200 GeV",
-             "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3} (clamped below 40 GeV),  #sqrt{#it{s}_{NN}} = 5.02 TeV", "../../../figures/unfolding/closureMSE_bJets_PF" + bTag + ".pdf");
+  drawMSERow("cDLb", bG, bN, bXMax, "Mean over 80-300 GeV",
+             "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3},  #sqrt{#it{s}_{NN}} = 5.02 TeV", "../../../figures/unfolding/closureMSE_bJets_PF" + bTag + ".pdf");
 }

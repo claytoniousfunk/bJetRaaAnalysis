@@ -49,7 +49,7 @@ void plotRZSysBreakdown_PF(TString tag = "_noFlatJEU_fakeGeoOnly_noRecoFloor_nor
     {"combinatorial jets", {"fakeJets"}, {}, "fakeJets"},
   };
   std::vector<bool> present(grp.size(), false);
-  const double ptMin = 80., ptMax = 200., yMax = 40.;
+  const double ptMin = 80., ptMax = 300., yMax = 40.;
   const int cls[2] = {4, 1}; const char *clsLab[2] = {"50-80%", "0-10%"};
   // a group's relative uncertainty vs pT, in %, quadrature over its sources; nullptr when the lane has no source
   auto group = [&](TFile *f, const std::vector<const char*> &srcs, const char *fmt, int c, const char *name) -> TH1D* {

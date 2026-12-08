@@ -119,7 +119,7 @@ const int NEdge = 10; const double edges[NEdge] = {50,60,70,80,100,120,150,200,3
 #endif
 const double ptReportMin = 80.;
 double recoFloor = 70.;   // caloJets 70 (as pp); caloMatchedPF 50: the PbPb data reach 20 GeV and every window from 50 has a purity
-const double ptDrawMax   = 200.;   // ratio figures: the bins above have no purity fit in every class
+const double ptDrawMax   = bReportHi();   // 300 on the 7-bin axis since 2026-12-04 (purityVariant.h)   // ratio figures: the bins above have no purity fit in every class
 int nIter[4] = {1, 1, 1, 1};   // 0-10, 10-30, 30-50, 50-80%; see ITERATIONS in the header
 // caloMatchedPF: N = 2 in every class, the minimum MSE of the same closure test on
 // the 2026-10-06 calo-matched anaMuTag response merged to coarse classes

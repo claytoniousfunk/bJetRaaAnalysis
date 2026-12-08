@@ -22,7 +22,7 @@ bool doUnfolding = true;
 // the normalisation the stitch computes for it, so the per-Z scaling downstream
 // is unchanged and the ratio stays absolutely normalised -- only the source of
 // the high-pT points differs, and those run out of statistics quickly.
-bool useMinBiasOnly = true;
+bool useMinBiasOnly = false;
 
 // EXPERIMENTAL. Instead of taking the mixed-event fake rate at its own per-event
 // normalisation, rescale it so it accounts for ALL reco jets at pinFakePt. The

@@ -98,7 +98,7 @@ const char *dir = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scannin
 const char *scanPP = "PYTHIA/PYTHIA_DiJet_caloJets_manualJEC_pThat-15_mu12_pTmu-15to999_tight_vzReweight_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_WDecayFilter_2026-10-2.root";
 const char *scanAA = "PYTHIAHYDJET/PYTHIAHYDJET_manualJEC_DiJet_caloJets_pThat-15_mu12_pTmu-15to999_tight_vzReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_WDecayFilter_2026-10-2_ultraFineCentBins.root";
 const char *respPP = "PYTHIA/PYTHIA_DiJet_response_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_2026-9-22.root";
-const char *respAA = "PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-25.root";
+const char *respAA = "PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-10-2_ultraFineCentBins.root";
 TString outPdf  = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/unfoldTest/MCRAA_unfoldingEffect_caloJets.pdf";
 TString outRoot = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/unfoldTest/MCRAA_unfoldingEffect_caloJets.root";
 
@@ -147,10 +147,8 @@ void zeroBelowFloor(TH1D *h)
 // Response with misses in the truth and the reco floor applied, as
 // calculateJetsPerZ.cc: truth from the untruncated matrix, so matched jets
 // reconstructed below the floor count as inefficiency.
-RooUnfoldResponse* makeResponse(TFile *f, const char *mName, const char *missName, const char *tag)
+RooUnfoldResponse* makeResponse(TH2D *m, TH1D *miss, const char *tag, TH1D *fakes = nullptr)
 {
-  TH2D *m = (TH2D*) getH(f, mName);
-  TH1D *miss = (TH1D*) getH(f, missName);
   if(!m || !miss) return nullptr;
   m = (TH2D*) m->Clone(Form("resp2D_%s", tag)); m->SetDirectory(nullptr);
   TH1D *truth = m->ProjectionY(Form("truth_%s", tag), 1, m->GetNbinsX());
@@ -160,13 +158,22 @@ RooUnfoldResponse* makeResponse(TFile *f, const char *mName, const char *missNam
       for(int iy = 0; iy <= m->GetNbinsY() + 1; iy++){ m->SetBinContent(ix, iy, 0.); m->SetBinError(ix, iy, 0.); }
   TH1D *meas = m->ProjectionX(Form("meas_%s", tag), 1, m->GetNbinsY());
   meas->SetDirectory(nullptr);
+  // reco jets with no gen match: measured minus the matrix projection is what
+  // RooUnfold takes as fakes, and Bayes carries them in an extra truth bin
+  if(fakes){
+    TH1D *f = (TH1D*) fakes->Clone(Form("fakes_%s", tag)); f->SetDirectory(nullptr);
+    zeroBelowFloor(f);
+    meas->Add(f);
+    delete f;
+  }
   return new RooUnfoldResponse(meas, truth, m, Form("resp_%s", tag), tag);
 }
 
 // unfolded spectra for N = 1..nIterMax
 void unfoldAll(RooUnfoldResponse *r, TH1D *reco, TH1D *out[], const char *tag)
 {
-  RooUnfoldBayes u(r, reco, 1);
+  // handleFakes: without it Bayes ignores the fakes in the response (default false)
+  RooUnfoldBayes u(r, reco, 1, false, true);
   u.SetVerbose(0);
   for(int n = 1; n <= nIterMax; n++){
     u.SetIterations(n);
@@ -202,7 +209,10 @@ void plotMCRAA_unfoldingEffect(bool excludeUnmatched = false)
   TH1D *recoPP = flavorSum((TH2D*) getH(fsPP, "h_inclRecoJetPt_flavor_nominal"), "recoPP", excl);
   TH1D *genPP  = flavorSum((TH2D*) getH(fsPP, "h_inclGenJetPt_flavor"), "genPP");
   zeroBelowFloor(recoPP);
-  RooUnfoldResponse *rPP = makeResponse(frPP, "h_matchedRecoJetPt_genJetPt_allJets", "h_unmatchedGenJetPt", "pp");
+  // fakes go in the response only when they are left in the reco spectrum
+  RooUnfoldResponse *rPP = makeResponse((TH2D*) getH(frPP, "h_matchedRecoJetPt_genJetPt_allJets"),
+                                         (TH1D*) getH(frPP, "h_unmatchedGenJetPt"), "pp",
+                                         excludeUnmatched ? nullptr : (TH1D*) getH(frPP, "h_unmatchedRecoJetPt_allJets"));
   if(!rPP) return;
   TH1D *unfPP[nIterMax + 1];
   unfoldAll(rPP, recoPP, unfPP, "pp");
@@ -232,9 +242,13 @@ void plotMCRAA_unfoldingEffect(bool excludeUnmatched = false)
     delete R; delete G;
     zeroBelowFloor(recoAA);
 
-    RooUnfoldResponse *rAA = makeResponse(frAA, Form("h_matchedRecoJetPt_genJetPt_allJets_C%d", ci + 1),
-                                          Form("h_unmatchedGenJetPt_C%d", ci + 1), Form("C%d", ci + 1));
-    if(!rAA) return;
+    // response is in ultraFine 5% slices; sum them into the class
+    TH2D *mAA = coarseSum2(frAA, "h_matchedRecoJetPt_genJetPt_allJets", ci, "resp");
+    TH1D *missAA = coarseSum1(frAA, "h_unmatchedGenJetPt", ci, "miss");
+    TH1D *fakeAA = excludeUnmatched ? nullptr : coarseSum1(frAA, "h_unmatchedRecoJetPt_allJets", ci, "fake");
+    if(!mAA || !missAA || (!excludeUnmatched && !fakeAA)){ printf("ERROR: class %s incomplete in the PbPb response\n", coarseLabel[ci]); return; }
+    RooUnfoldResponse *rAA = makeResponse(mAA, missAA, Form("C%d", ci + 1), fakeAA);
+    delete mAA; delete missAA; delete fakeAA;
     TH1D *unfAA[nIterMax + 1];
     unfoldAll(rAA, recoAA, unfAA, Form("C%d", ci + 1));
 
@@ -274,15 +288,17 @@ void plotMCRAA_unfoldingEffect(bool excludeUnmatched = false)
 
     // ---- panel
     c->cd(ci + 1);
-    gPad->SetLeftMargin(0.14); gPad->SetRightMargin(0.04); gPad->SetTopMargin(0.06); gPad->SetBottomMargin(0.13);
+    gPad->SetLeftMargin(0.19); gPad->SetRightMargin(0.04); gPad->SetTopMargin(0.06); gPad->SetBottomMargin(0.13);
     TH1D *fr = new TH1D(Form("fr_C%d", ci + 1), "", 1, xLo, xHi);
     fr->SetDirectory(nullptr);
     fr->SetMinimum(yLo); fr->SetMaximum(yHi);
     fr->GetXaxis()->SetTitle("Jet p_{T} (GeV)");
-    fr->GetYaxis()->SetTitle("MC \"R_{AA}\"");
+    // T_AA cancels (see header), so this is exactly the per-event yield ratio;
+    // AA = PYTHIA+HYDJET, pp = PYTHIA, as the panel header says
+    fr->GetYaxis()->SetTitle("#frac{(1/N_{evt}^{AA}) dN^{AA}/dp_{T}}{(1/N_{evt}^{pp}) dN^{pp}/dp_{T}}");
     fr->GetXaxis()->SetTitleSize(0.05); fr->GetYaxis()->SetTitleSize(0.05);
     fr->GetXaxis()->SetLabelSize(0.045); fr->GetYaxis()->SetLabelSize(0.045);
-    fr->GetYaxis()->SetTitleOffset(1.3);
+    fr->GetYaxis()->SetTitleOffset(1.6);
     fr->Draw("AXIS");
     unityLine(xLo, xHi)->Draw();
 
@@ -294,23 +310,9 @@ void plotMCRAA_unfoldingEffect(bool excludeUnmatched = false)
     TLatex t; t.SetNDC(); t.SetTextSize(0.05);
     t.DrawLatex(0.38, 0.87, Form("PYTHIA+HYDJET %s / PYTHIA", coarseLabel[ci]));
     t.SetTextSize(0.04);
-    t.DrawLatex(0.38, 0.81, Form("T_{AA} = %.3g mb^{-1}, calo jets, |#eta| < 1.6", taa));
-    if(excludeUnmatched) t.DrawLatex(0.38, 0.19, "unmatched reco jets excluded");
-    // points above the frame (0-10% reco at low pT is ~20): print them rather than
-    // let a log axis or a huge range flatten the region of interest
-    TString off;
-    for(TH1D *h : {raaReco, raaUnf[nIterNominal]})
-      for(int b = 1; b <= nEdges; b++)
-        if(h->GetBinContent(b) > yHi)
-          off += Form("%s %.0f-%.0f: %.2f;  ", h == raaReco ? "reco" : "unf.", edges[b-1], edges[b], h->GetBinContent(b));
-    if(off.Length()){
-      t.SetTextSize(0.032);
-      t.DrawLatex(0.38, 0.75, "Off scale:");
-      TObjArray *parts = off.Tokenize(";");
-      for(int k = 0; k < parts->GetEntries(); k++)
-        t.DrawLatex(0.40 + 0.27*(k/3), 0.71 - 0.045*(k%3), TString(((TObjString*)parts->At(k))->GetString().Strip(TString::kBoth)).Data());
-      delete parts;
-    }
+    //t.DrawLatex(0.38, 0.81, Form("T_{AA} = %.3g mb^{-1}, calo jets, |#eta| < 1.6", taa));
+    t.DrawLatex(0.38, 0.81, Form("calo jets, |#eta| < 1.6", taa));
+    //if(excludeUnmatched) t.DrawLatex(0.38, 0.19, "unmatched reco jets excluded");
     if(ci == NCoarse - 1){
       TLegend *lg = makeLegend(0.45, 0.58, 0.94, 0.76, 0.045);
       lg->AddEntry(raaReco, "Reco, not unfolded", "pe");

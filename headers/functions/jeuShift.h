@@ -80,7 +80,8 @@ inline TH1D* jeuShiftSpectrum(TH1D *m, const std::vector<double> &delta, int sgn
 // all the uncertainties of the data spectra"). The analytic shift above follows the LOCAL slope of the measured
 // spectrum, so bin-to-bin fluctuations of the measured spectrum (statistics, purity of single bins) enter the shift
 // (e.g. +3.5% instead of ~+17% in one 50-80% b-jet bin). Here the measured density is fitted with a smooth
-// log-polynomial, ln(dN/dpT) = sum_k p_k L^k, L = ln(pT / 100 GeV) (order 3 by default; fitted to the bin
+// log-polynomial, ln(dN/dpT) = sum_k p_k L^k, L = ln(pT / 100 GeV) (order 4 since 2026-12-07, user: the cubic misses the
+// central data above 150 GeV once the range ends at 300 GeV; BJET_JEU_ORDER=3 = before; fitted to the bin
 // AVERAGES, TH1::Fit option "I", over every bin with content > 0), and each bin's shift RATIO is taken from the fit,
 //   R_j = int_{a/(1+s d)}^{b/(1+s d)} f  /  int_a^b f,     shifted content = measured content x R_j,
 // so the normalisation and the bin-to-bin content stay the data's and only the slope that sets the shift is
@@ -99,7 +100,8 @@ inline double jeuFitInt(const std::vector<double> &p, double a, double b){   // 
   return s*h/3.;
 }
 // the fit of a counts histogram's density; parameters returned, chi2 / ndf in jeuLastFit()
-inline std::vector<double> jeuFitSpectrum(TH1D *m, int order = 3){
+inline int jeuBOrder(){ const char *e = std::getenv("BJET_JEU_ORDER"); return e ? std::atoi(e) : 4; }   // order of the b-jet fit
+inline std::vector<double> jeuFitSpectrum(TH1D *m, int order = jeuBOrder()){
   static int nCall = 0; nCall++;
   TH1D *d = (TH1D*) m->Clone(Form("jeuFitDens_%d", nCall)); d->SetDirectory(nullptr);
   double lo = 1e9, hi = 0.; int nUse = 0;
@@ -121,7 +123,7 @@ inline std::vector<double> jeuFitSpectrum(TH1D *m, int order = 3){
   delete d;
   return I.p;
 }
-inline TH1D* jeuShiftSpectrumFit(TH1D *m, const std::vector<double> &delta, int sgn, const char *name, int order = 3){
+inline TH1D* jeuShiftSpectrumFit(TH1D *m, const std::vector<double> &delta, int sgn, const char *name, int order = jeuBOrder()){
   const std::vector<double> p = jeuFitSpectrum(m, order);
   TH1D *o = (TH1D*) m->Clone(name); o->SetDirectory(nullptr);
   for(int j = 1; j <= o->GetNbinsX(); j++){
@@ -173,7 +175,7 @@ inline TH1D* jeuShiftSpectrumLocal(TH1D *m, const std::vector<double> &delta, in
   return o;
 }
 
-// what the callers use: b-jet spectra (few wide bins, 50-300 GeV) -> global log-cubic fit; local = true (the finely
+// what the callers use: b-jet spectra (few wide bins, 50-300 GeV) -> global log-polynomial fit (order 4); local = true (the finely
 // binned inclusive spectrum) -> local quadratic, half-width 0.3 in ln pT; BJET_JEU_SHAPE=measured -> the analytic shift
 // of the measured spectrum itself (before 2026-11-16)
 inline TH1D* jeuShiftMeasured(TH1D *m, const std::vector<double> &delta, int sgn, const char *name, bool local = false){

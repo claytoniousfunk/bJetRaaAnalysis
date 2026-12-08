@@ -14,7 +14,7 @@
 // not redone in bJetsPerZSys_PF_PbPb.C). The inclusive jets have no purity, so the double ratio and the b-jet
 // fraction carry exactly the purity uncertainty of R_Z(b) and of the b jets per Z: not drawn twice.
 //
-// Figure 1 (purity, per system): rows g->bb, c fraction, other; signed P_var / P_nom - 1 per variation (other: JES,
+// Figure 1 (purity, per system): three one-row files (_bGS, _light, _uncorr): g->bb, light yield, other; signed P_var / P_nom - 1 per variation (other: JES,
 //   JER, muon-jet pairs, magnitudes), band = the purity file's value. Figure 2 (b jets per Z): the same after the
 //   unfolding, band = assigned. Figures 3 and 4: R_Z(b) per class and R_CP^Z(b) per class, band = assigned; for
 //   the uncorrelated part the class (solid) and the reference (dashed) magnitudes that add in quadrature.
@@ -32,6 +32,7 @@
 #include "TLegend.h"
 #include "TLatex.h"
 #include "TLine.h"
+#include "TBox.h"
 #include "TSystem.h"
 #include "TVirtualPad.h"
 #include <vector>
@@ -40,7 +41,7 @@
 #include "../../headers/plotting/sysStyle.h"
 
 namespace bpur {
-const double xLo = 80., xHi = 200.;
+const double xLo = 80., xHi = 300.;   // 300 since 2026-12-04 (user: b-jet results reported at 80-300 GeV); 200 before
 double maxDiff = 0.;
 double pxText = 34., pxLeg = 30.;
 void setTextScale(TCanvas *cv){ const double k = cv->GetWw()/1800.; pxText = 34.*k; pxLeg = 30.*k; }
@@ -108,46 +109,51 @@ void plotBJetPuritySys_PF(TString bTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D7bins_n
   const char *src[2] = {"bGS", "cMult"}; const int nv[2] = {2, 4};
   const TString dirOut = Form("%s/figures/systematics/bPurity/", repo); gSystem->mkdir(dirOut, true);
   auto pf = [&](int s, TString n) -> TH1D* { return s == 0 ? get(fPp, n) : get(fPa, n + "_" + sys[s]); };
-  const char *rowLab[3] = {"g#rightarrowb#bar{b} fraction", "c fraction", "other (JES, JER, #mu-jet pairs)"};
-  const char *otherKey[3] = {"JEU", "JER", "fakeMuJet"};
+  const char *rowLab[3] = {"g#rightarrowb#bar{b} fraction", "c / light fraction", "other (JES, JER, #mu-jet pairs, fit bias)"};
+  const char *otherKey[4] = {"JEU", "JER", "fakeMuJet", "fitBias"};   // fitBias: TVirtualFitter purity only (2026-11-30), drawn when present
+  const int nO = fPp->Get("h_sysRel_fitBias") ? 4 : 3;
 
   // ---- figure 1: the purity
   {
     std::vector<TH1D*> all;
-    TH1D *V[5][2][4] = {{{nullptr}}}, *O[5][3] = {{nullptr}}, *Bd[5][3] = {{nullptr}};
+    TH1D *V[5][2][4] = {{{nullptr}}}, *O[5][4] = {{nullptr}}, *Bd[5][3] = {{nullptr}};
     for(int s = 0; s < 5; s++){
       for(int c = 0; c < 2; c++){ for(int k = 0; k < nv[c]; k++){ V[s][c][k] = pf(s, Form("h_varRel_%s_%d", src[c], k)); all.push_back(V[s][c][k]); }
         Bd[s][c] = pf(s, Form("h_sysRel_%s", src[c])); checkMax(Bd[s][c], std::vector<TH1D*>(V[s][c], V[s][c] + nv[c])); }
-      for(int o = 0; o < 3; o++){ O[s][o] = (s == 0 && o == 2) ? nullptr : pf(s, Form("h_sysRel_%s", otherKey[o])); if(O[s][o]) all.push_back(O[s][o]); }
+      for(int o = 0; o < nO; o++){ O[s][o] = (s == 0 && o == 2) ? nullptr : pf(s, Form("h_sysRel_%s", otherKey[o])); if(O[s][o]) all.push_back(O[s][o]); }
       Bd[s][2] = pf(s, "h_sysRel_uncorr");
-      { TH1D *q = (TH1D*) Bd[s][2]->Clone("q"); q->Reset(); for(int i = 1; i <= q->GetNbinsX(); i++){ double t = 0.; for(int o = 0; o < 3; o++) if(O[s][o]) t += pow(O[s][o]->GetBinContent(i), 2); q->SetBinContent(i, sqrt(t)); }
+      { TH1D *q = (TH1D*) Bd[s][2]->Clone("q"); q->Reset(); for(int i = 1; i <= q->GetNbinsX(); i++){ double t = 0.; for(int o = 0; o < 4; o++) if(O[s][o]) t += pow(O[s][o]->GetBinContent(i), 2); q->SetBinContent(i, sqrt(t)); }
         checkQuad(Bd[s][2], q, nullptr); delete q; }
     }
-    const double y = yRange(all);
-    TCanvas *cv = new TCanvas("cvPur", "", 2200, 1350); setTextScale(cv);
-    GridPads g = makeGridPads(cv, 5, 3, 0.095, 0.012, 0.09, 0.055);
-    for(int r = 0; r < 3; r++) for(int s = 0; s < 5; s++){
-      g.at(s, r)->cd();
-      TH1F *f = gPad->DrawFrame(xLo, r < 2 ? -y : 0., xHi, y); g.styleFrame(f, s, r, 0.075);
-      if(r != 2) f->GetXaxis()->SetLabelSize(0.);
-      sameLabels(f, 30.*cv->GetWw()/1800.);
-      if(r < 2){ band(Bd[s][r]); zeroLine();
-        for(int k = 0; k < nv[r]; k++){ TH1D *h = pct(V[s][r][k], Form("pv%d_%d_%d", r, s, k)); styleLine(h, r == 0 ? hexGS[k] : hexC[k], 4); h->SetLineStyle(r == 0 ? 1 : styC[k]); h->Draw("HIST SAME"); } }
-      else { TH1D *b = pct(Bd[s][2], Form("pb_%d", s)); b->SetFillColorAlpha(kGray + 1, 0.35); b->SetLineWidth(0); b->Draw("HIST SAME");
-        for(int o = 0; o < 3; o++) if(O[s][o]){ const SysStyle st = sysStyle(otherKey[o]); TH1D *h = pct(O[s][o], Form("po%d_%d", s, o), true); styleLine(h, st.hex, 4); h->SetLineStyle(st.lineStyle); h->Draw("HIST SAME"); } }
-      gPad->RedrawAxis();
-      if(r == 0) panelLabel(g, s, r, name[s]);
+    // one 1 x 5 row per group, in the style of the smoothing figures (refitPurityCMult_PF.C; 2026-12-07 user)
+    const char *sfxR[3] = {"_bGS", "_light", "_uncorr"};
+    const char *head[3] = {"b purity, g#rightarrowb#bar{b} share varied", "b purity, light-template yield varied", "b purity, uncorrelated sources"};
+    for(int r = 0; r < 3; r++){
+      TCanvas *cv = new TCanvas(Form("cvPur%d", r), "", 2200, 700);
+      GridPads g = makeGridPads(cv, 5, 1, 0.082, 0.024, 0.22, 0.13);
+      for(int s = 0; s < 5; s++){
+        g.at(s, 0)->cd();
+        TH1F *f = gPad->DrawFrame(xLo, r < 2 ? -10. : 0., xHi, r < 2 ? 16. : 10.); g.styleFrame(f, s, 0, 0.075);
+        // assigned uncertainty as a gray band (+- for the signed sources, 0 to the quadrature sum for the uncorrelated ones)
+        for(int i = 1; i <= Bd[s][r]->GetNbinsX(); i++){ if(!inRange(Bd[s][r], i)) continue; const double v = 100.*fabs(Bd[s][r]->GetBinContent(i)); if(v <= 0.) continue;
+          TBox *bx = new TBox(Bd[s][r]->GetXaxis()->GetBinLowEdge(i), r < 2 ? -v : 0., Bd[s][r]->GetXaxis()->GetBinUpEdge(i), v); bx->SetFillColorAlpha(TColor::GetColor("#808080"), 0.35); bx->SetLineWidth(0); bx->Draw(); }
+        if(r < 2){ TLine l0; l0.SetLineColor(kGray + 2); l0.SetLineWidth(2); l0.SetLineStyle(2); l0.DrawLine(xLo, 0., xHi, 0.);
+          for(int k : {0, nv[r] - 1}){ TH1D *h = pct(V[s][r][k], Form("pv%d_%d_%d", r, s, k)); styleLine(h, k == 0 ? okabeHex[5] : okabeHex[1], 5); h->Draw("HIST SAME"); } }
+        else for(int o = 0; o < 4; o++) if(O[s][o]){ const SysStyle st = sysStyle(otherKey[o]); TH1D *h = pct(O[s][o], Form("po%d_%d", s, o), true); styleLine(h, st.hex, 5); h->SetLineStyle(st.lineStyle); h->Draw("HIST SAME"); }
+        gPad->RedrawAxis();
+        g.text(s, 0, 0.11, name[s], 0.095, 62);
+      }
+      g.at(0, 0)->cd();
+      TLegend *lg = makeLegend(g.frameLeft(0) + 0.04, r < 2 ? 0.575 : 0.45, 0.99, 0.735); lg->SetTextSize(0.056); lg->SetMargin(0.15);
+      auto entry = [&](const char *hex, int sty, const char *lab){ TH1D *p = new TH1D(Form("lgR%d_%s", r, lab), "", 1, 0, 1); p->SetDirectory(nullptr); styleLine(p, hex, 5); p->SetLineStyle(sty); lg->AddEntry(p, lab, "l"); };
+      if(r == 0){ entry(okabeHex[5], 1, "g#rightarrowb#bar{b} #times 0.94"); entry(okabeHex[1], 1, "g#rightarrowb#bar{b} #times 1.41"); }
+      else if(r == 1){ entry(okabeHex[5], 1, "light #times 0.80"); entry(okabeHex[1], 1, "light #times 1.20"); }
+      else { const char *lo[4] = {"JES", "JER", "#mu-jet pairs", "fit closure bias"}; for(int o = 0; o < nO; o++){ const SysStyle st = sysStyle(otherKey[o]); entry(st.hex, st.lineStyle, lo[o]); } }
+      TBox *bk = new TBox(0, 0, 1, 1); bk->SetFillColorAlpha(TColor::GetColor("#808080"), 0.35); bk->SetLineWidth(0); lg->AddEntry(bk, "assigned uncertainty", "f"); lg->Draw();
+      g.titles(cv, "#it{p}_{T}^{jet} (GeV)", r < 2 ? "purity shift (%)" : "|purity shift| (%)", 0.085, 0.028, 0.03);
+      g.cmsLabel(cv, "Internal", head[r], 1.8);
+      savePdfTight(cv, dirOut + "bJetPuritySys_purity_PF" + outSfx + sfxR[r] + ".pdf");
     }
-    for(int r = 0; r < 3; r++) rowLabel(cv, g, r, rowLab[r], 0.042);
-    legendRow(g, 0, 0, 2, labGS, hexGS, nullptr, true, 2);
-    legendRow(g, 0, 1, 4, labC, hexC, styC, false, 2);
-    { const char *lo[3] = {"JES", "JER", "uncorr. #mu-jet pairs"}; const char *ho[3]; int so[3]; for(int o = 0; o < 3; o++){ const SysStyle st = sysStyle(otherKey[o]); ho[o] = st.hex; so[o] = st.lineStyle; }
-      legendRow(g, 1, 2, 3, lo, ho, so, true); }
-    g.titles(cv, "#it{p}_{T}^{jet} (GeV)", "", 0.036, 0.012, 0.018);
-    cv->cd(); TLatex t; t.SetNDC(); t.SetTextFont(42); t.SetTextSize(0.027); t.SetTextAngle(90); t.SetTextAlign(21);
-    t.DrawLatex(0.012, g.bm + 0.5*(1. - g.bm - g.tm), "#it{P}_{var} / #it{P}_{nom} #minus 1 (%)");
-    g.cmsLabel(cv, "Internal", "#it{b} purity (muon #it{p}_{T}^{rel} #times CSVv2 fit),   #sqrt{#it{s}_{NN}} = 5.02 TeV", 0.95);
-    savePdfTight(cv, dirOut + "bJetPuritySys_purity_PF" + outSfx + ".pdf");
   }
 
   // ---- figure 2: b jets per Z

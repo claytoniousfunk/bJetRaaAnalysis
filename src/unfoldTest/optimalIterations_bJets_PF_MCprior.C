@@ -29,6 +29,7 @@
 #include "TLatex.h"
 #include "TGraph.h"
 #include "TVectorD.h"
+#include "TObjString.h"
 #include "../../headers/functions/jetCollectionInputs.h"
 #include "../../headers/plotting/coarseCent.h"
 #include "../../headers/plotting/plotStyle.h"
@@ -49,6 +50,15 @@ const char *outPath   = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/u
 const char *figPath   = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/unfoldTest/optimalIterations_bJets_PF_MCprior.pdf";
 int NMax = 10;   // scan range; 3rd argument of the macro (2026-11-16)
 const double floorB = bRecoFloorPF(), kClosure = 0.3;   // 60 since 2026-11-05 (was 70)
+// STUDY (2026-12-07, user: the b closure may be "underdistorted" against the inclusive one): BJET_BCLOSURE_ALPHA =
+// "pp,C1,C2,C3,C4" sets the tilt per system (e.g. the alpha' that gives the b-jet reco spectrum the inclusive
+// closure's reco-level distortion); outputs get _alphaB. Unset = 0.3 everywhere.
+double kClosureSys[5] = {0.3, 0.3, 0.3, 0.3, 0.3};
+bool readAlphaB(){ const char *e = std::getenv("BJET_BCLOSURE_ALPHA"); if(!e) return false;
+  TString t(e); TObjArray *a = t.Tokenize(","); if(a->GetEntries() != 5){ printf("ERROR: BJET_BCLOSURE_ALPHA needs 5 values\n"); exit(1); }
+  for(int i = 0; i < 5; i++) kClosureSys[i] = ((TObjString*) a->At(i))->String().Atof();
+  printf("STUDY: closure tilt per system pp %.3f, 0-10%% %.3f, 10-30%% %.3f, 30-50%% %.3f, 50-80%% %.3f (_alphaB)\n", kClosureSys[0], kClosureSys[1], kClosureSys[2], kClosureSys[3], kClosureSys[4]);
+  delete a; return true; }
 double kDataPP = 0.;   // set from the pp chain log if known (data-driven prior fit); 0 -> skipped
 
 TH1D* pseudoMeas(const TH2D *P, TH1D *relSrc, const char *name){
@@ -96,6 +106,8 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
     outPath = strdup(Form("%s/rootFiles/unfoldTest/optimalIterations_bJets_PF_MCprior%s.root", b, inTag.Data()));
     figPath = strdup(Form("%s/figures/unfoldTest/optimalIterations_bJets_PF_MCprior%s.pdf", b, inTag.Data()));
   }
+  if(closureAlphaFromData()){ TString o = outPath, f = figPath; o.ReplaceAll(".root", "_alphaData.root"); f.ReplaceAll(".pdf", "_alphaData.pdf"); outPath = strdup(o.Data()); figPath = strdup(f.Data()); }
+  else if(readAlphaB()){ TString o = outPath, f = figPath; o.ReplaceAll(".root", "_alphaB.root"); f.ReplaceAll(".pdf", "_alphaB.pdf"); outPath = strdup(o.Data()); figPath = strdup(f.Data()); }
   if(nMax != 10){ TString o = outPath, f = figPath; o.ReplaceAll(".root", Form("_N%d.root", nMax)); f.ReplaceAll(".pdf", Form("_N%d.pdf", nMax)); outPath = strdup(o.Data()); figPath = strdup(f.Data()); }
   setJetCollection("PFJets");
   initPlotStyle();
@@ -127,10 +139,14 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
     clipResponseOutliers(R, 100., false, sysTag[s]);
     { TH2D *sm = jerSmear::nominal(R, Form("%s_jerNom", R->GetName())); delete R; R = sm; }   // as the chain (jerSmear.h)
     // tilt 0.3 pseudo-data: choose N
-    TH2D *P = closureTiltRows(R, kClosure, Form("P_%s", sysTag[s]));   // clamped, harder (2026-11-05, user)
+    if(closureAlphaFromData()){   // STUDY 2026-12-07; the pp h_bJetPt is dN/dpT, the PbPb bJetPt_meas counts
+      TH1D *dc = (TH1D*) rel->Clone("dcFit"); dc->SetDirectory(nullptr);
+      if(s == 0) for(int b = 1; b <= dc->GetNbinsX(); b++){ dc->SetBinContent(b, rel->GetBinContent(b)*rel->GetBinWidth(b)); dc->SetBinError(b, rel->GetBinError(b)*rel->GetBinWidth(b)); }
+      kClosureSys[s] = fitRecoTilt(R, dc, 80., bReportHi(), nullptr, nullptr, true, sysTag[s]); delete dc; }
+    TH2D *P = closureTiltRows(R, kClosureSys[s], Form("P_%s", sysTag[s]));   // clamped, harder (2026-11-05, user)
     TH1D *pd = pseudoMeas(P, rel, Form("pd_%s", sysTag[s])), *tt = rvu::genOnEdges(P, Form("tt_%s", sysTag[s]));
     gM[s] = new TGraph(); gB[s] = new TGraph(); gV[s] = new TGraph();
-    printf("\n===== %s =====  tilt %.1f closure, unfolded / true in the reported bins 80-200 GeV\n", sysName[s], kClosure);
+    printf("\n===== %s =====  tilt %.3f closure, unfolded / true in the reported bins 80-%.0f GeV\n", sysName[s], kClosureSys[s], bReportHi());
     double mMin = 1e9; best[s] = 1; std::vector<double> mseV; int nMin = 1;
     std::vector<Row> rows;   // every N, for the within-x%-of-truth criterion below
     for(int N = 1; N <= NMax; N++){
@@ -142,8 +158,8 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
       if(r.mse < mMin){ mMin = r.mse; nMin = N; }
       mseV.push_back(r.mse); rows.push_back(r);
     }
-    best[s] = plateauN(mseV);   // 5% plateau rule (2026-11-05, user)
-    printf("  -> optimal N = %d (5%% plateau; absolute minimum at N = %d)\n", best[s], nMin);
+    best[s] = optimalN(mseV);   // MSE minimum since 2026-12-07 (user); BJET_NOPT_RULE=plateau = the 5% plateau (2026-11-05)
+    printf("  -> optimal N = %d (%s; absolute minimum at N = %d, 5%% plateau at N = %d)\n", best[s], nOptRuleName(), nMin, plateauN(mseV));
     // BIAS CRITERION (2026-11-16, user: "what if we add a criteria that the unfolding has to get to within 2% of truth"):
     // the smallest N at which EVERY reported bin has |unfolded / true - 1| <= x, for x = 1, 2, 3, 5%, with what it costs:
     // the largest per-bin relative stat. error there against the one at the MSE optimum. Also the smallest largest
@@ -181,7 +197,7 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
   }
   { TVectorD v(5); for(int s = 0; s < 5; s++) v[s] = best[s]; out->cd(); v.Write("optimalN"); }
   out->Close();
-  printf("\noptimal N (MC prior, tilt %.1f): pp %d, PbPb %d / %d / %d / %d\n", kClosure, best[0], best[1], best[2], best[3], best[4]);
+  printf("\noptimal N (MC prior, tilt pp %.3f, PbPb %.3f / %.3f / %.3f / %.3f): pp %d, PbPb %d / %d / %d / %d\n", kClosureSys[0], kClosureSys[1], kClosureSys[2], kClosureSys[3], kClosureSys[4], best[0], best[1], best[2], best[3], best[4]);
 
   // figure: MSE, bias^2, variance vs N, peripheral to central
   const int ord[5] = {0, 4, 3, 2, 1};
@@ -191,7 +207,7 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
     cv->cd(p+1); gPad->SetLeftMargin(0.18); gPad->SetRightMargin(0.03); gPad->SetBottomMargin(0.14); gPad->SetTopMargin(0.10);
     double ymax = 0.; for(int i = 0; i < gM[s]->GetN(); i++) ymax = std::max(ymax, gM[s]->GetY()[i]);
     TH1F *fr = gPad->DrawFrame(0.5, 0., NMax + 0.5, 1.3*ymax);
-    fr->GetXaxis()->SetTitle("Bayes iterations #it{N}"); fr->GetYaxis()->SetTitle("mean over 80-200 GeV");
+    fr->GetXaxis()->SetTitle("Bayes iterations #it{N}"); fr->GetYaxis()->SetTitle(Form("mean over 80-%.0f GeV", bReportHi()));
     fr->GetXaxis()->SetTitleSize(0.055); fr->GetYaxis()->SetTitleSize(0.055); fr->GetYaxis()->SetTitleOffset(1.5);
     fr->GetXaxis()->SetTickLength(0.015); fr->GetYaxis()->SetTickLength(0.012);
     auto st = [](TGraph *g, const char *hex, int m){ int c = TColor::GetColor(hex); g->SetLineColor(c); g->SetMarkerColor(c); g->SetMarkerStyle(m); g->SetLineWidth(2); };

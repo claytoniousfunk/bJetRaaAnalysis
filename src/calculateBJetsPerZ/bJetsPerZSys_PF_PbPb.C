@@ -127,7 +127,7 @@ const int NEdge = 13; const double edges[NEdge] = {50, 60, 70, 80, 90, 100, 110,
 const int NEdge = 10; const double edges[NEdge] = {50,60,70,80,100,120,150,200,300,500};
 #endif
 const int NB = NEdge - 1;
-const double ptReportMin = 80., ptDrawMax = 200.;
+const double ptReportMin = 80., ptDrawMax = bReportHi();   // 300 on the 7-bin axis since 2026-12-04 (purityVariant.h)
 double recoFloor = 70.;   // the chain's, with the ID-free response; PFJets mode 50
 const int NS = 5;
 const char *sysTag[NS]   = {"pp", "C1", "C2", "C3", "C4"};
@@ -150,7 +150,8 @@ const bool   noFlattenIterations = true;
 const bool   noFlattenJER = !(std::getenv("BJET_SYS_FLATJER") && TString(std::getenv("BJET_SYS_FLATJER")) == "1");
 // 2026-11-05 (user): the b-tag working-point source is assigned flat in pT, the mean of its bin-by-bin values over
 // the reported bins (not the trend-tested mean over every bin from 80 GeV).
-const double bWPMeanLo = 80., bWPMeanHi = 200.;
+const double bWPMeanLo = 80., bWPMeanHi = bReportHi();
+std::vector<TH2D*> toySave;   // h_toys_responseStat_<sys>: every response toy's toy / nominal per bin (extraction figure, 2026-12-07)
 std::vector<TH1D*> iterSave;   // b-jet N_opt, N_opt +- 1 unfolded spectra per PbPb class, and the JEU inputs / signed shifts (extraction figures)
 const bool   flattenSources = !(std::getenv("BJET_SYS_NOFLATTEN") && TString(std::getenv("BJET_SYS_NOFLATTEN")) == "1");   // sources without a pT trend -> their mean (flattenSystematic.h); BJET_SYS_NOFLATTEN=1 (2026-10-28, study) keeps every source bin by bin
 bool noFlattenJEU = false;            // last argument: JEU kept bin by bin (2026-10-20, user; as inclusiveJetsPerZSys_PF.C)
@@ -256,6 +257,7 @@ VV zeroVV(){ return VV(NS, std::vector<double>(NB, 0.)); }
 struct Source {
   TString name, label;
   bool corr = true, ppUncorr = false, ratioOnly = false, nzOnly = false;
+  double flatRel = 0.;   // > 0: this relative value on every quantity, ratios included (muonEff since 2026-12-07)
   VVV d;                 // b side, signed per variation (corr)
   VV  u = zeroVV();      // b side, unsigned (uncorr)
   VVV di;                // inclusive side, signed per variation (JEU)
@@ -288,6 +290,7 @@ double relOf(const Source &S, int q, int i){
   int a, b; bool bi; qSys(q, a, b, bi);
   if(S.ratioOnly){ if(bi || b < 0) return 0.; return S.ratioVal[q-5][i]; }
   if(bi && S.nzOnly) return 0.;
+  if(S.flatRel > 0.) return S.flatRel;
   if(!S.corr){
     double ua = S.u[a][i], ub = b < 0 ? 0. : S.u[b][i];
     double ia = bi ? S.ui[a][i] : 0., ib = (bi && b >= 0) ? S.ui[b][i] : 0.;
@@ -337,6 +340,7 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
     chainPath   = chainPathS.Data();
     respPath    = "/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/PYTHIAHYDJET_response_DiJet_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_leadingXjetDumpFilter_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_weightCut_2026-2-18_muTaggedJetsNoTrigger.root";
     respFmt     = "h_matchedRecoJetPt_genJetPt_bJets_C%d";
+    if(pbpbRespVariant()){ respPath = pbpbRespVariant(); printf("PbPb b response: %s\n", respPath); }   // jetCollectionInputs.h
     purSysPath  = strdup(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/systematics/bPuritySys_PFJets_PbPb%s.root", purVar()));
     ppBPath     = strdup(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/CorrectedBJetSpectra/Data/bJetSpectrum_inclusive_PFJets_pp%s.root", ppPurVar()));
     jeuPbPbPath = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JEU/unfold_PYTHIAHYDJET_PFJets_JEUShift.root";
@@ -351,7 +355,10 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
   gSystem->mkdir(outDir, true); gSystem->mkdir(figSysDir, true); gSystem->mkdir(figDir, true);
   // _noFlatJEU: JEU is computed here from the JEU files, not read from the
   // inclusive file; the inclusive file read is chosen by inclTag (default nominal)
-  const TString sfx = TString(jeuPPCorr ? "_JEUppCorr" : "_JEUppUncorr") + (noFlatJEU ? "_noFlatJEU" : "") + outTag;
+  // JES pp-PbPb: the argument jeuPPCorr only names the file ("_JEUppCorr", legacy); the treatment is
+  // uncorrelated since 2026-12-03 unless BJET_JEU_PPCORR=1 (purityVariant.h), which adds _jeuPPCorr
+  const bool jeuPPCorrEff = jeuPPCorr && jeuPPCorrOldOn();
+  const TString sfx = TString(jeuPPCorr ? "_JEUppCorr" : "_JEUppUncorr") + (noFlatJEU ? "_noFlatJEU" : "") + outTag + (jeuPPCorr ? jeuPPCorrTag() : "");
   TFile *fC = TFile::Open(chainPath), *fR = TFile::Open(respPath), *fPS = TFile::Open(purSysPath), *fP = TFile::Open(ppBPath),
         *fJA = TFile::Open(jeuPbPbPath), *fJP = TFile::Open(jeuPPPath), *fI = TFile::Open(inclSysPath), *fE = TFile::Open(idEffPath),
         *fDM = TFile::Open(dataIDM), *fDP = TFile::Open(dataIDP);
@@ -480,7 +487,7 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
   // JEU: gen-level shifted/nominal from the JEU files, at the b chain's N (b side)
   // and the inclusive's N (inclusive side); corr, pp-PbPb per jeuPPCorr
   {
-    Source S; S.name = "JEU"; S.label = jeuPPCorr ? "jet energy scale (pp-PbPb corr.)" : "jet energy scale (pp-PbPb uncorr.)"; S.corr = true; S.ppUncorr = !jeuPPCorr;
+    Source S; S.name = "JEU"; S.label = jeuPPCorrEff ? "jet energy scale (pp-PbPb corr.)" : "jet energy scale (pp-PbPb uncorr.)"; S.corr = true; S.ppUncorr = !jeuPPCorrEff;
     const char *dir[2] = {"up", "down"};
     // PFJets (2026-10-21, user): the b side is the MEASURED b spectrum shifted by +/- the JEC
     // uncertainty (headers/functions/jeuShift.h) and unfolded with the b response at its N -- PbPb here,
@@ -571,7 +578,7 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
         iterSave.push_back(jerSmear::resolution(sm, Form("h_bJER_resVar_%s", sysTag[s])));
         for(int side = 0; side < 2; side++){ TH1D *h = new TH1D(Form("h_bJER_%s_%s", side == 0 ? "varMC" : "varData", sysTag[s]), "", NB, edges); h->SetDirectory(nullptr);
           for(int b = 1; b <= NB; b++) h->SetBinContent(b, side == 0 ? dM[b-1] : dD[b-1]); iterSave.push_back(h); }
-        printf("  %-4s", sysTag[s]); for(int b = 1; b <= NB; b++) if(reported(b) && edges[b] <= 200. + 1e-6) printf("  %3.0f: %+.3f | %+.3f", edges[b-1], dM[b-1], dD[b-1]); printf("\n");
+        printf("  %-4s", sysTag[s]); for(int b = 1; b <= NB; b++) if(reported(b) && edges[b] <= bReportHi() + 1e-6) printf("  %3.0f: %+.3f | %+.3f", edges[b-1], dM[b-1], dD[b-1]); printf("\n");
         if(!jerSmear::onData()) d[s] = dM;
         delete mx; delete mA; delete u0; delete u1;
       }
@@ -694,6 +701,8 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
     TRandom3 rnd(toySeed);
     for(int s = 1; s < NS; s++){
       std::vector<double> s1(NB, 0.), s2(NB, 0.);
+      TH2D *toyMap = new TH2D(Form("h_toys_responseStat_%s", sysTag[s]), "response toys;#it{p}_{T}^{jet} [GeV];toy / nominal", NB, edges, 2000, 0.5, 1.5);
+      toyMap->SetDirectory(nullptr); toySave.push_back(toyMap);
       for(int t = 0; t < nToys; t++){
         TH2D *r2 = (TH2D*) Rfine[s]->Clone("toyR"); r2->SetDirectory(nullptr);
         for(int ix = 1; ix <= r2->GetNbinsX(); ix++) for(int iy = 1; iy <= r2->GetNbinsY(); iy++){
@@ -704,7 +713,7 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
         }
         TH2D *Rt = rebin2D(r2, "toyRb"); TH1D *u = unfoldB(Rt, meas[s], nIterB[s], "toyU");
         std::vector<double> d = shift(u, unfNom[s]);
-        for(int i = 0; i < NB; i++){ s1[i] += 1. + d[i]; s2[i] += (1. + d[i])*(1. + d[i]); }
+        for(int i = 0; i < NB; i++){ s1[i] += 1. + d[i]; s2[i] += (1. + d[i])*(1. + d[i]); toyMap->Fill(0.5*(edges[i] + edges[i+1]), 1. + d[i]); }
         delete u; delete Rt; delete r2;
       }
       for(int i = 0; i < NB; i++){ double m = s1[i]/nToys; S.u[s][i] = sqrt(TMath::Max(0., s2[i]/nToys - m*m)); }
@@ -770,6 +779,11 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
   {
     Source S; S.name = "muonEff"; S.label = "muon efficiency"; S.corr = false;
     for(int s = 0; s < NS; s++) for(int i = 0; i < NB; i++) S.u[s][i] = muEffErr[s]/muEff[s];
+    // since 2026-12-07 (user: "Yes, flat 5%"): a conservative 5% on every quantity that depends on the muon
+    // efficiency (spectra, b fraction, R_Z, R_CP, double ratios), not combined over the systems of a ratio.
+    // BJET_MUEFF=binned = the per-system tag-and-probe values above (nominal until then)
+    { const char *e = getenv("BJET_MUEFF"); if(!(e && TString(e) == "binned")) S.flatRel = 0.05; }
+    printf("muonEff: %s\n", S.flatRel > 0. ? "flat 5% on every quantity" : "per-system tag-and-probe values (BJET_MUEFF=binned)");
     srcs.push_back(S);
   }
 
@@ -807,6 +821,8 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
     const char *lb[4] = {"incl.: fake-jet subtraction", "incl.: stitching windows", "incl.: stitch normalization stat.", "incl.: reco floor"};
     for(int k = 0; k < 4; k++){
       if(k == 3 && !recoFloorSourceOn()) continue;   // no reco-floor source since 2026-11-16 (purityVariant.h)
+      if(k == 1 && !stitchWindowSourceOn()) continue;   // no stitch-window source since 2026-12-07 (purityVariant.h)
+      if(k == 2 && !stitchNormStatSourceOn()) continue;   // no stitch-norm. stat. source since 2026-12-07 (purityVariant.h)
       TH1D *probe = nullptr; fI->GetObject(Form("h_sysRel_%s_%s_bjet", nm[k], sysTag[1]), probe);
       if(!probe && k == 0){ printf("  no inclusive fakeJets source (forest CS, no leakage, 2026-11-05): skipped\n"); continue; }
       Source S; S.name = Form("incl_%s", nm[k]); S.label = lb[k]; S.corr = false;
@@ -818,6 +834,7 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
   // ---- outputs ---------------------------------------------------------------------
   TFile *fo = TFile::Open(Form("%s%s%s.root", outDir, outName.Data(), sfx.Data()), "recreate");
   for(auto h : iterSave) h->Write();
+  for(auto h : toySave) h->Write();
   const int NSrc = srcs.size();
   for(int q = 0; q < NQ; q++){
     int a, b; bool bi; qSys(q, a, b, bi);
@@ -966,7 +983,7 @@ void bJetsPerZSys_PF_PbPb(bool jeuPPCorr = true, TString mode = "",
         TLegend *lg = makeLegend(0.17, 0.74, 0.70, 0.88, 0.042);
         lg->AddEntry(v, "stat.", "pe");
         TBox *lb = new TBox(); lb->SetFillColorAlpha(col, 0.30); lb->SetLineColor(col);
-        lg->AddEntry(lb, jeuPPCorr ? "total syst. (JEU pp-PbPb corr.)" : "total syst. (JEU pp-PbPb uncorr.)", "f"); lg->Draw();
+        lg->AddEntry(lb, jeuPPCorrEff ? "total syst. (JEU pp-PbPb corr.)" : "total syst. (JEU pp-PbPb uncorr.)", "f"); lg->Draw();
       }
     }
     savePdfTight(cv, Form("%s%s%s.pdf", figDir.Data(), file, sfx.Data()));

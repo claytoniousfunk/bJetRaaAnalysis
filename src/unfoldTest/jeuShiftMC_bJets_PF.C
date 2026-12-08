@@ -6,7 +6,7 @@
 // < 1.6 average), and the shifted and unshifted spectra are unfolded with the same response at the
 // b-jet N_opt (rootFiles/unfoldTest/optimalIterations_bJets_PF_MCprior.root); the ratio is taken on
 // the reported bins. Responses and unfolding as optimalIterations_bJets_PF_MCprior.C: the chain's,
-// outliers clipped, JER-smeared x1.10 (jerSmear.h), MC prior, reco floor bRecoFloorPF().
+// outliers clipped, the nominal JER scheme of jerSmear.h (unsmeared since 2026-11-19), MC prior, reco floor bRecoFloorPF().
 // The JEU assigned to the result is the same shift applied to the MEASURED b spectrum
 // (bJetsPerZSys_PF_PbPb.C, unfoldBJetSpectrum_caloJets_pp.C); this is its simulation counterpart.
 // Ratio errors: none (same jets, analytic shift).

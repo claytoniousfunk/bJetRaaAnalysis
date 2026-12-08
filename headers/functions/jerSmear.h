@@ -1,4 +1,5 @@
-// Jet energy resolution scheme of the PF unfolding (2026-11-05, user), after CMS-HIN-18-014
+// Jet energy resolution scheme of the PF unfolding. NOMINAL since 2026-11-19: unsmeared response, JER variation x1.15 (see SCHEME below).
+// History: 2026-11-05 to 2026-11-19 the scheme of CMS-HIN-18-014
 // (arXiv:2102.13080, Sec. 5, item 2b): the resolution in data is 10-15% worse than in the
 // simulation, so the NOMINAL response is smeared to a 10% worse resolution, and the JER
 // systematic is a FURTHER 10% on top of that nominal (1.1 x 1.1 = 1.21 x the simulation).
@@ -19,8 +20,14 @@
 // subtraction and the data's fluctuations; the MC isolates the added smearing. The relative shift
 // is then applied to the data's nominal. BJET_JER_INPUT=data = the earlier data-based variation.
 //
-// BJET_JER_SCHEME=old  restores the pre-2026-11-05 scheme (nominal unsmeared, variation +20%),
-//                      to reproduce the old outputs.
+// SCHEME SINCE 2026-11-19 (user: "Lets go with unsmeared + 15%"): the NOMINAL response is the simulation's
+// own (unsmeared) and the JER variation smears it to 1.15 x the simulation width (extra width
+// sqrt(1.15^2 - 1) = 0.568 sigma). The x1.10 nominal of 2026-11-05 to 11-19 was questioned by the user
+// (2026-11-19); the gen-smearing study src/systematics/studyJERGenSmear_PF.C sized the alternatives.
+//
+// BJET_JER_SCHEME=hin18014  the 2026-11-05 to 2026-11-19 scheme (nominal x1.10, variation x1.10 on it)
+// BJET_JER_SCHEME=old       the pre-2026-11-05 scheme (nominal unsmeared, variation +20%)
+// Both reproduce their old outputs.
 //
 // Used by inclusiveJetsPerZSys_PF.C, unfoldBJetSpectrum_caloJets_pp.C (PFJets),
 // bJetChain_caloJets_PbPb.C (PFJets) and bJetsPerZSys_PF_PbPb.C (PFJets). The calo chain is
@@ -51,22 +58,21 @@ inline TH1D* resolution(TH2D *r, const char *name){
   return o;
 }
 
-inline bool oldScheme(){
-  static const bool o = std::getenv("BJET_JER_SCHEME") && TString(std::getenv("BJET_JER_SCHEME")) == "old";
-  return o;
-}
+inline TString schemeName(){ const char *e = std::getenv("BJET_JER_SCHEME"); return e ? TString(e) : TString(""); }
+inline bool oldScheme(){ static const bool o = schemeName() == "old"; return o; }
+inline bool hinScheme(){ static const bool h = schemeName() == "hin18014"; return h; }
 inline bool onData(){
   static const bool d = std::getenv("BJET_JER_INPUT") && TString(std::getenv("BJET_JER_INPUT")) == "data";
   return d;
 }
 inline const char* inputText(){ return onData() ? "JER variation measured on the data" : "JER variation measured on the MC reco spectrum"; }
-inline double nomScale(){ return oldScheme() ? 1.0 : 1.10; }   // nominal resolution / simulation
-inline double varScale(){ return oldScheme() ? 1.2 : 1.10; }   // variation resolution / nominal
+inline double nomScale(){ return hinScheme() ? 1.10 : 1.0; }                         // nominal resolution / simulation
+inline double varScale(){ return oldScheme() ? 1.2 : hinScheme() ? 1.10 : 1.15; }   // variation resolution / nominal
 inline double extraOf(double scale){ return std::sqrt(TMath::Max(0., scale*scale - 1.)); }
-inline double nomExtra(){ return extraOf(nomScale()); }        // 0.458
-inline double varExtra(){ return extraOf(varScale()); }        // 0.458 (old: 0.663)
-inline const char* varLabel(){ return oldScheme() ? "jet energy resolution (+20%)" : "jet energy resolution (+10% on the 10%-smeared nominal)"; }
-inline const char* tagText(){ return oldScheme() ? "JER nominal unsmeared, variation +20%" : "JER nominal x1.10 (HIN-18-014), variation x1.10 on it"; }
+inline double nomExtra(){ return extraOf(nomScale()); }        // 0 (hin18014: 0.458)
+inline double varExtra(){ return extraOf(varScale()); }        // 0.568 (hin18014: 0.458, old: 0.663)
+inline const char* varLabel(){ return oldScheme() ? "jet energy resolution (+20%)" : hinScheme() ? "jet energy resolution (+10% on the 10%-smeared nominal)" : "jet energy resolution (+15%)"; }
+inline const char* tagText(){ return oldScheme() ? "JER nominal unsmeared, variation +20%" : hinScheme() ? "JER nominal x1.10 (HIN-18-014), variation x1.10 on it" : "JER nominal unsmeared, variation +15%"; }
 
 // the smearing: the former smearResp / smearRespJER of the PF macros, verbatim apart from the
 // width argument (so BJET_JER_SCHEME=old reproduces the old variation bin for bin). Gen under /

@@ -17,6 +17,11 @@
 #include "TCanvas.h"
 #include "TString.h"
 #include "TSystem.h"
+#include "TVirtualPad.h"
+#include "TAxis.h"
+#include "TMath.h"
+#include <vector>
+#include <utility>
 
 // ---------------------------------------------------------------- palette ---
 const char *okabeHex[8] = {
@@ -104,6 +109,39 @@ const int    nEdge_ptRel_0to5 = (int)(sizeof(edge_ptRel_0to5)/sizeof(double)) - 
 const double edge_dR_0to0p5[] = {0,0.05,0.10,0.15,0.20,0.25,0.30,0.35,0.40,0.45,0.50};
 const int    nEdge_dR_0to0p5 = (int)(sizeof(edge_dR_0to0p5)/sizeof(double)) - 1;
 
+// Axis labels of one size in every panel of a multi-pad canvas (2026-12-07). ROOT scales a relative text size by
+// the SMALLER side of its pad, so panels that carry the outer margins drew larger tick labels than the inner ones
+// in the same figure. Every pad's x (and y) label is set to the largest pixel size among the pads; pads without
+// labels, pixel-font labels (precision 3) and pads more than 1.8 x apart (insets) are left alone.
+inline void collectLabelPads(TVirtualPad *p, std::vector<std::pair<TVirtualPad*, TH1*>> &out)
+{
+  TIter it(p->GetListOfPrimitives()); TObject *o; TH1 *first = nullptr;
+  while((o = it())){
+    if(o->InheritsFrom(TVirtualPad::Class())) collectLabelPads((TVirtualPad*) o, out);
+    else if(!first && o->InheritsFrom(TH1::Class())) first = (TH1*) o;
+  }
+  if(first) out.push_back({p, first});
+}
+inline void equalizeAxisLabels(TCanvas *c)
+{
+  c->Update();
+  std::vector<std::pair<TVirtualPad*, TH1*>> pads; collectLabelPads(c, pads);
+  if(pads.size() < 2) return;
+  auto side = [](TVirtualPad *p){ return TMath::Min(p->GetWw()*p->GetAbsWNDC(), p->GetWh()*p->GetAbsHNDC()); };
+  for(int ia = 0; ia < 2; ia++){
+    auto axis = [ia](TH1 *h){ return ia == 0 ? h->GetXaxis() : h->GetYaxis(); };
+    auto px = [&](const std::pair<TVirtualPad*, TH1*> &q){
+      TAxis *a = axis(q.second);
+      return (a->GetLabelFont() % 10 == 3 || a->GetLabelSize() < 0.001) ? 0. : a->GetLabelSize()*side(q.first); };
+    double top = 0.; for(const auto &q : pads) top = TMath::Max(top, px(q));
+    for(const auto &q : pads){
+      const double v = px(q);
+      if(v > 0. && v < top && top < 1.8*v){ axis(q.second)->SetLabelSize(top/side(q.first)); q.first->Modified(); }
+    }
+  }
+  c->Update();
+}
+
 // ------------------------------------------------------------------- PDF ---
 // ROOT puts a canvas at least as wide as it is tall onto a rotated PDF page and
 // leaves a large blank margin left of and below the pad; portrait canvases are
@@ -112,6 +150,7 @@ const int    nEdge_dR_0to0p5 = (int)(sizeof(edge_dR_0to0p5)/sizeof(double)) - 1;
 // margin). If pdfcrop is missing the file is kept as ROOT wrote it.
 inline void savePdfTight(TCanvas *c, const TString &pdf)
 {
+  equalizeAxisLabels(c);
   c->SaveAs(pdf);
   const TString tmp = pdf + ".crop.pdf";
   if(gSystem->Exec(Form("pdfcrop --margins 8 %s %s > /dev/null 2>&1", pdf.Data(), tmp.Data())) == 0)

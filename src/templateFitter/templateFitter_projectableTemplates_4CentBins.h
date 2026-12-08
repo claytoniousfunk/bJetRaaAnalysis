@@ -125,6 +125,7 @@ double func_temp_cFix(double *x, double *par){
   double b = (par[0])*h0_bR->GetBinContent(bin);
   double c = par[0]*h0_cR->GetBinContent(bin);
   double e = (1 - par[0] - cFixVal)*h0_lR->GetBinContent(bin);
+  return b+c+e;
 }
 
 
@@ -1738,7 +1739,7 @@ double templateFitter(bool isData = 1,
   l2->SetBorderSize(0);
   l2->Draw();
 
-  t_title->DrawLatexNDC(x_t1,y_t1,"CMS #scale[0.8]{#font[52]{Preliminary}}");
+  t_title->DrawLatexNDC(x_t1,y_t1,"CMS #scale[0.8]{#font[52]{Simulation}}");
 			
   if(ispp) t_pythia->DrawLatexNDC(x_t0,y_t2,"PYTHIA (5.02 TeV)");
   else {

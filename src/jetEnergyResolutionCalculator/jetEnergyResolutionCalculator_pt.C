@@ -1,6 +1,7 @@
 
 
 #include "/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/headers/goldenFileNames.h"
+#include "/home/clayton/Analysis/code/bJetRaaAnalysis/headers/functions/removeWeightOutliers.h"
 
 
 double JER_fit(double *x, double *par){
@@ -111,8 +112,26 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
   // if(ispp) f1 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/response/PYTHIA_DiJet_response_pThat-30_mu12_pTmu-15_tight_vzReweight_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-2-4_muTaggedJetsNoTrigger.root");
   // else f1 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/PYTHIAHYDJET_response_DiJet_pThat-30_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_leadingXjetDumpFilter_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-2-4_muTaggedJets.root");
 
-  if(ispp) f1 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/response/PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_vzReweight_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-1-26_genMuTaggedGenJets.root");
-  else f1 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/PYTHIAHYDJET_response_DiJet_pThat-30_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_leadingXjetDumpFilter_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-2-4_muTaggedJets.root");
+  // if(ispp) f1 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIA/latest/response/PYTHIA_DiJet_response_pThat-15_mu12_pTmu-15_tight_vzReweight_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-1-26_genMuTaggedGenJets.root");
+  // else f1 = TFile::Open("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/scanningOutput/PYTHIAHYDJET/latest/response/PYTHIAHYDJET_response_DiJet_pThat-30_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_leadingXjetDumpFilter_jetTrkMaxFilter_removeHYDJETjet0p35CutOnGen_2026-2-4_muTaggedJets.root");
+
+
+
+
+  bool useCaloJets = true;
+
+  
+  if(ispp){
+    if(useCaloJets) f1 = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIA/PYTHIA_DiJet_response_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-21.root");
+    else f1 = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIA/PYTHIA_DiJet_response_manualJEC_pThat-15_mu12_pTmu-15_tight_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-21.root");
+  }
+  else{
+    if(useCaloJets) f1 = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_caloJets_manualJEC_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-21.root");
+    //if(useCaloJets) f1 = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_caloJets_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-24.root");
+    else f1 = TFile::Open("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_manualJEC_pThat-15_mu12_pTmu-15_tight_vzReweight_hiBinReweight_hiBinShift-10_jetTrkMaxFilter_doPThatCorrelationFilterTight_2026-9-21.root");
+  }
+   
+      
     
   TH2D *h1, *h2, *h3, *h4, *h5, *h6, *h7;
   TH2D *a1, *a2, *a3, *a4, *a5, *a6, *a7; // for merging
@@ -232,11 +251,11 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
   //const int Nbins = 7;
   // double pt_axis[Nbins] = {100,150,200,260,320,400,500};
 
-  //const int Nbins = 20;
-  //double pt_axis[Nbins] = {60,70,80,90,100,110,120,130,140,150,160,170,180,190,200,210,220,240,260,300};
+  const int Nbins = 20;
+  double pt_axis[Nbins] = {60,70,80,90,100,110,120,130,140,150,160,170,180,190,200,210,220,240,260,300};
 
-  const int Nbins = 8;
-  double pt_axis[Nbins] = {60,80,100,120,150,200,300,500};
+  // const int Nbins = 8;
+  // double pt_axis[Nbins] = {60,80,100,120,150,200,300,500};
 
   // const int Nbins = 17;
   // double pt_axis[Nbins] = {40,50,60,80,100,120,140,160,180,200,220,240,260,300,350,400,500};
@@ -343,6 +362,12 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     h6_y = h6->ProjectionX("h6_y",firstxbin,lastxbin); // bJets
     h7_y = h7->ProjectionX("h7_y",firstxbin,lastxbin); // bJets, neutrinos excluded in genJets
 
+    // single-event weight outliers (pp PYTHIA low-pThat events, see removeWeightOutliers.h)
+    for(TH1D *hy : {h1_y, h2_y, h3_y, h4_y, h5_y, h6_y, h7_y}){
+      double frac = 0.;
+      int nCut = removeWeightOutliers(hy, 200., 3., &frac);
+      if(nCut > 0) printf("  gen %.0f-%.0f GeV, %s: removed %d single-event weight outlier bins (%.4f of the weight)\n", pt_axis[i], pt_axis[i+1], hy->GetName(), nCut, frac);
+    }
 
     h1_y->Scale(1./h1_y->Integral());
     h2_y->Scale(1./h2_y->Integral());
@@ -404,13 +429,13 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     fxn1->SetParLimits(3,landauParMin,landauParMax);
     h1_y->Fit(fxn1,fitOptionString,"",fitLow,fitHigh);
     //h1_y->Fit("landau");
-    mu1 = fxn1->GetParameter(1);
-    //mu1 = h1_y->GetMean();
+    //mu1 = fxn1->GetParameter(1);
+    mu1 = h1_y->GetMean();
     emu1 = fxn1->GetParError(1);
-    sig1 = fxn1->GetParameter(2);
-    esig1 = fxn1->GetParError(2);
-    // sig1 = initStdDev_1;
-    // esig1 = TMath::Sqrt(sig1*sig1 / (2.*h1_y->GetEffectiveEntries()) );
+    //sig1 = fxn1->GetParameter(2);
+    //esig1 = fxn1->GetParError(2);
+    sig1 = initStdDev_1;
+    esig1 = TMath::Sqrt(sig1*sig1 / (2.*h1_y->GetEffectiveEntries()) );
 
 
 
@@ -423,12 +448,13 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     fxn2->SetParLimits(2,sigmaParMin,sigmaParMax);
     fxn2->SetParLimits(3,landauParMin,landauParMax);
     h2_y->Fit(fxn2,fitOptionString,"",fitLow,fitHigh);
-    mu2 = fxn2->GetParameter(1);
+    //mu2 = fxn2->GetParameter(1);
+    mu2 = h2_y->GetMean();
     emu2 = fxn2->GetParError(1);
-    sig2 = fxn2->GetParameter(2);
-    esig2 = fxn2->GetParError(2);
-    // sig2 = initStdDev_2;
-    // esig2 = TMath::Sqrt(sig2*sig2 / (2.*h2_y->GetEffectiveEntries()) );
+    //sig2 = fxn2->GetParameter(2);
+    //esig2 = fxn2->GetParError(2);
+    sig2 = initStdDev_2;
+    esig2 = TMath::Sqrt(sig2*sig2 / (2.*h2_y->GetEffectiveEntries()) );
 
     fxn3->SetParameter(0,0.04);
     fxn3->SetParameter(1,maxBinVal_3);
@@ -439,12 +465,13 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     fxn3->SetParLimits(2,sigmaParMin,sigmaParMax);
     fxn3->SetParLimits(3,landauParMin,landauParMax);
     h3_y->Fit(fxn3,fitOptionString,"",fitLow,fitHigh);
-    mu3 = fxn3->GetParameter(1);
+    //mu3 = fxn3->GetParameter(1);
+    mu3 = h3_y->GetMean();
     emu3 = fxn3->GetParError(1);
-    sig3 = fxn3->GetParameter(2);
-    esig3 = fxn3->GetParError(2);
-    // sig3 = initStdDev_3;
-    // esig3 = TMath::Sqrt(sig3*sig3 / (2.*h3_y->GetEffectiveEntries()) );
+    // sig3 = fxn3->GetParameter(2);
+    // esig3 = fxn3->GetParError(2);
+    sig3 = initStdDev_3;
+    esig3 = TMath::Sqrt(sig3*sig3 / (2.*h3_y->GetEffectiveEntries()) );
 
     fxn4->SetParameter(0,0.04);
     fxn4->SetParameter(1,maxBinVal_4);
@@ -455,12 +482,13 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     fxn4->SetParLimits(2,sigmaParMin,sigmaParMax);
     fxn4->SetParLimits(3,landauParMin,landauParMax);
     h4_y->Fit(fxn4,fitOptionString,"",fitLow,fitHigh);
-    mu4 = fxn4->GetParameter(1);
+    //mu4 = fxn4->GetParameter(1);
+    mu4 = h4_y->GetMean();
     emu4 = fxn4->GetParError(1);
-    sig4 = fxn4->GetParameter(2);
-    esig4 = fxn4->GetParError(2);
-    // sig4 = initStdDev_4;
-    // esig4 = TMath::Sqrt(sig4*sig4 / (2.*h4_y->GetEffectiveEntries()) );
+    // sig4 = fxn4->GetParameter(2);
+    // esig4 = fxn4->GetParError(2);
+    sig4 = initStdDev_4;
+    esig4 = TMath::Sqrt(sig4*sig4 / (2.*h4_y->GetEffectiveEntries()) );
     
 
     fxn5->SetParameter(0,0.04);
@@ -472,13 +500,14 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     fxn5->SetParLimits(2,sigmaParMin,sigmaParMax);
     fxn5->SetParLimits(3,landauParMin,landauParMax);
     h5_y->Fit(fxn5,fitOptionString,"",fitLow,fitHigh);
-    mu5 = fxn5->GetParameter(1);
+    //mu5 = fxn5->GetParameter(1);
+    mu5 = h5_y->GetMean();
     emu5 = fxn5->GetParError(1);
-    sig5 = fxn5->GetParameter(2);
-    esig5 = fxn5->GetParError(2);
+    // sig5 = fxn5->GetParameter(2);
+    // esig5 = fxn5->GetParError(2);
     // cout << "sigma_c(" << i << ") = " << sig5 << " +/- " << esig5 << endl;
-    // sig5 = initStdDev_5;
-    // esig5 = TMath::Sqrt(sig5*sig5 / (2.*h5_y->GetEffectiveEntries()) );
+    sig5 = initStdDev_5;
+    esig5 = TMath::Sqrt(sig5*sig5 / (2.*h5_y->GetEffectiveEntries()) );
     
 
     fxn6->SetParameter(0,0.04);
@@ -490,12 +519,13 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     fxn6->SetParLimits(2,sigmaParMin,sigmaParMax);
     fxn6->SetParLimits(3,landauParMin,landauParMax);
     h6_y->Fit(fxn6,fitOptionString,"",fitLow,fitHigh);
-    mu6 = fxn6->GetParameter(1);
+    //mu6 = fxn6->GetParameter(1);
+    mu6 = h6_y->GetMean();
     emu6 = fxn6->GetParError(1);
-    sig6 = fxn6->GetParameter(2);
-    esig6 = fxn6->GetParError(2);
-    // sig6 = initStdDev_6;
-    // esig6 = TMath::Sqrt(sig6*sig6 / (2.*h6_y->GetEffectiveEntries()) );
+    // sig6 = fxn6->GetParameter(2);
+    // esig6 = fxn6->GetParError(2);
+    sig6 = initStdDev_6;
+    esig6 = TMath::Sqrt(sig6*sig6 / (2.*h6_y->GetEffectiveEntries()) );
 
     fxn7->SetParameter(0,0.04);    
     fxn7->SetParameter(1,maxBinVal_7);
@@ -516,12 +546,13 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
 
     h7_y->Fit(fxn7,fitOptionString,"",fitLow,fitHigh);
     //h7_y->Fit(fxn7,fitOptionString,"",0,0.9);
-    mu7 = fxn7->GetParameter(1);
+    //mu7 = fxn7->GetParameter(1);
+    mu7 = h7_y->GetMean();
     emu7 = fxn7->GetParError(1);
-    sig7 = fxn7->GetParameter(2);
-    esig7 = fxn7->GetParError(2);
-    // sig7 = initStdDev_7;
-    // esig7 = TMath::Sqrt(sig7*sig7 / (2.*h7_y->GetEffectiveEntries()) );
+    // sig7 = fxn7->GetParameter(2);
+    // esig7 = fxn7->GetParError(2);
+    sig7 = initStdDev_7;
+    esig7 = TMath::Sqrt(sig7*sig7 / (2.*h7_y->GetEffectiveEntries()) );
     
     
     la->SetTextFont(42);
@@ -530,40 +561,40 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
     if(ispp) system_string = "#font[62]{CMS}#scale[0.8]{#font[52]{Preliminary}          PYTHIA (5.02 TeV)}";
     else system_string =     "#font[62]{CMS}#scale[0.8]{#font[52]{Preliminary}   PYTHIA+HYDJET (5.02 TeV)}";
     
-    h7_y->GetXaxis()->SetTitle("#it{p}_{T}^{recoJet} / #it{p}_{T}^{genJet}");
-    h7_y->GetYaxis()->SetTitle("Weighted entries");
-    h7_y->SetStats(0);
-    h7_y->SetTitle("");
-    h7_y->GetXaxis()->SetRangeUser(0,2); 
-    h7_y->GetYaxis()->SetRangeUser(0,0.06);
-    h7_y->Draw();
+    h1_y->GetXaxis()->SetTitle("#it{p}_{T}^{recoJet} / #it{p}_{T}^{genJet}");
+    h1_y->GetYaxis()->SetTitle("Weighted entries");
+    h1_y->SetStats(0);
+    h1_y->SetTitle("");
+    h1_y->GetXaxis()->SetRangeUser(0,2); 
+    h1_y->GetYaxis()->SetRangeUser(0,0.06);
+    h1_y->Draw();
     la->DrawLatexNDC(0.22,0.92,system_string);
     la->SetTextSize(0.037);
-    la->DrawLatexNDC(0.65,0.6,Form("#it{#mu} = %3.3f",fxn7->GetParameter(1)));
-    la->DrawLatexNDC(0.65,0.53,Form("#it{#sigma} = %3.3f",sig7));
-    la->DrawLatexNDC(0.65,0.46,Form("#it{a}_{#it{G}} = %3.3f",fxn7->GetParameter(0)));
+    la->DrawLatexNDC(0.65,0.6,Form("#it{#mu} = %3.3f",fxn1->GetParameter(1)));
+    la->DrawLatexNDC(0.65,0.53,Form("#it{#sigma} = %3.3f",sig1));
+    la->DrawLatexNDC(0.65,0.46,Form("#it{a}_{#it{G}} = %3.3f",fxn1->GetParameter(0)));
     //la->DrawLatexNDC(0.65,0.39,Form("#it{a}_{#it{L}} = %3.3f",fxn7->GetParameter(3)));
     //la->DrawLatexNDC(0.65,0.32,Form("std. dev. = %3.3f",initStdDev_7));
-    la->DrawLatexNDC(0.3,0.85,Form("%3.0f < #it{p}_{T}^{genJet} (GeV) < %3.0f, #it{b}-jets",pt_axis[i],pt_axis[i+1]));
-    fxn7->SetLineColor(kRed-4);
-    fxn7->Draw("same");
-    TF1 *fxn7_gaus = new TF1("fxn7_gaus","[0]*TMath::Gaus(x,[1],[2])",0,5);
-    TF1 *fxn7_landau = new TF1("fxn7_landau","[0]*TMath::Landau(-x,-[1],[2])",0,5);
-    fxn7_gaus->SetParameter(0,fxn7->GetParameter(0));
-    fxn7_gaus->SetParameter(1,fxn7->GetParameter(1));
-    fxn7_gaus->SetParameter(2,fxn7->GetParameter(2));
-    fxn7_landau->SetParameter(0,fxn7->GetParameter(3));
-    fxn7_landau->SetParameter(1,fxn7->GetParameter(1));
-    fxn7_landau->SetParameter(2,fxn7->GetParameter(2));
-    fxn7_gaus->SetLineColor(kBlue-4);
-    fxn7_landau->SetLineColor(kGreen+2);
-    fxn7_gaus->SetLineStyle(7);
-    fxn7_landau->SetLineStyle(7);
-    fxn7_gaus->Draw("same");
-    fxn7_landau->Draw("same");
+    la->DrawLatexNDC(0.3,0.85,Form("%3.0f < #it{p}_{T}^{genJet} (GeV) < %3.0f",pt_axis[i],pt_axis[i+1]));
+    fxn1->SetLineColor(kRed-4);
+    fxn1->Draw("same");
+    TF1 *fxn1_gaus = new TF1("fxn1_gaus","[0]*TMath::Gaus(x,[1],[2])",0,5);
+    TF1 *fxn1_landau = new TF1("fxn1_landau","[0]*TMath::Landau(-x,-[1],[2])",0,5);
+    fxn1_gaus->SetParameter(0,fxn1->GetParameter(0));
+    fxn1_gaus->SetParameter(1,fxn1->GetParameter(1));
+    fxn1_gaus->SetParameter(2,fxn1->GetParameter(2));
+    fxn1_landau->SetParameter(0,fxn1->GetParameter(3));
+    fxn1_landau->SetParameter(1,fxn1->GetParameter(1));
+    fxn1_landau->SetParameter(2,fxn1->GetParameter(2));
+    fxn1_gaus->SetLineColor(kBlue-4);
+    fxn1_landau->SetLineColor(kGreen+2);
+    fxn1_gaus->SetLineStyle(7);
+    fxn1_landau->SetLineStyle(7);
+    fxn1_gaus->Draw("same");
+    fxn1_landau->Draw("same");
     //h7_y->SetTitle(Form("%3.0f < p_{T}^{genJet} < %3.0f, bJets",pt_axis[i],pt_axis[i+1]));
     //h7_y->SetTitle(Form("%3.0f < p_{T}^{recoJet} < %3.0f, bJets",pt_axis[i],pt_axis[i+1]));
-    ctmp->SaveAs(Form("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/src/jetEnergyResolutionCalculator/tmp/bJets/tmp_%3.0f_%3.0f.pdf",pt_axis[i],pt_axis[i+1]));
+    ctmp->SaveAs(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/figures/jetEnergyResolutionCalculator/tmp/tmp_%3.0f_%3.0f.pdf",pt_axis[i],pt_axis[i+1]));
 
 
    // h1_y->GetXaxis()->SetTitle("#it{p}_{T}^{recoJet} / #it{p}_{T}^{genJet}");
@@ -913,16 +944,18 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
   }
   else t1->DrawLatexNDC(x_t1,y_t2,"PYTHIA");
 
-  t1->DrawLatexNDC(x_t1,y_t3,"#it{#mu}-tagged jets, |#it{#eta}^{jet}| < 1.6");
-  //t1->DrawLatexNDC(x_t1,y_t3,"inclusive jets, |#eta^{jet}| < 1.6");
+  //t1->DrawLatexNDC(x_t1,y_t3,"#it{#mu}-tagged jets, |#it{#eta}^{jet}| < 1.6");
+
+  string jetString = useCaloJets ? "caloJets, |#eta^{jet}| < 1.6" : "PFJets, |#eta^{jet}| < 1.6";
+  t1->DrawLatexNDC(x_t1,y_t3,jetString.c_str());
   //t1->DrawLatexNDC(x_t1,y_t4,"9 < #font[52]{p}_{T}^{#mu} < 14 GeV, |#eta^{#mu}| < 2.0");
-  t1->DrawLatexNDC(x_t1,y_t4,"#font[52]{p}_{T}^{#it{#mu}} > 15 GeV, |#it{#eta}^{#it{#mu}}| < 2.0");
+  //t1->DrawLatexNDC(x_t1,y_t4,"#font[52]{p}_{T}^{#it{#mu}} > 15 GeV, |#it{#eta}^{#it{#mu}}| < 2.0");
   //t1->DrawLatexNDC(x_t1,y_t5,"#nu's excluded from genJets");
    
   //c1->SaveAs("/home/clayton/Documents/nuclear/GroupMeeting/figures/01-31-23/JES-bJet.pdf");
 
-  c1->SaveAs(Form("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/src/jetEnergyResolutionCalculator/figures/mu_%s.pdf",saveSuffix.Data()));
-
+  if(useCaloJets) c1->SaveAs(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/figures/jetEnergyResolutionCalculator/mu_caloJets_%s.pdf",saveSuffix.Data()));
+  else c1->SaveAs(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/figures/jetEnergyResolutionCalculator/mu_PFJets_%s.pdf",saveSuffix.Data()));
 
 
 
@@ -1005,12 +1038,15 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
   }
   else t1->DrawLatexNDC(x_t1,y_t2,"PYTHIA");
   //t1->DrawLatexNDC(x_t1,y_t3,"|#eta^{jet}| < 1.6");
-  t1->DrawLatexNDC(x_t1,y_t3,"#it{#mu}-tagged jets, |#it{#eta}^{jet}| < 1.6");
-  //t1->DrawLatexNDC(x_t1,y_t3,"inclusive jets, |#eta^{jet}| < 1.6");
-  t1->DrawLatexNDC(x_t1,y_t4,"#font[52]{p}_{T}^{#it{#mu}} > 15 GeV, |#it{#eta}^{#it{#mu}}| < 2.0");
+  //t1->DrawLatexNDC(x_t1,y_t3,"#it{#mu}-tagged jets, |#it{#eta}^{jet}| < 1.6");
+  t1->DrawLatexNDC(x_t1,y_t3,jetString.c_str());
+  //t1->DrawLatexNDC(x_t1,y_t4,"#font[52]{p}_{T}^{#it{#mu}} > 15 GeV, |#it{#eta}^{#it{#mu}}| < 2.0");
 
-  c2->SaveAs(Form("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/src/jetEnergyResolutionCalculator/figures/sigma_%s.pdf",saveSuffix.Data()));
 
+
+
+  if(useCaloJets) c2->SaveAs(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/figures/jetEnergyResolutionCalculator/sigma_caloJets_%s.pdf",saveSuffix.Data()));
+  else c2->SaveAs(Form("/home/clayton/Analysis/code/bJetRaaAnalysis/figures/jetEnergyResolutionCalculator/sigma_PFJets_%s.pdf",saveSuffix.Data()));
 
 
   
@@ -1078,10 +1114,16 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
   //Gr6->Fit(func,"M R WL","",60.0,500.0);
   
   
+  string JER_result_string = "";
+
+  if(useCaloJets){
+    JER_result_string = Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JER/JER_caloJets_%s.root",saveSuffix.Data());
+  }
+  else{
+    JER_result_string = Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JER/JER_PFJets_%s.root",saveSuffix.Data());
+  }
   
-  
-  
-  TFile *JER_result_file = TFile::Open(Form("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/JER/JER_%s.root",saveSuffix.Data()),"recreate");
+  TFile *JER_result_file = TFile::Open(JER_result_string.c_str(),"recreate");
 
   JER_result_b->Write();
   JER_result_i->Write();
@@ -1089,9 +1131,16 @@ void jetEnergyResolutionCalculator_pt(bool ispp = 1,
   JER_result_file->Close();
 
 
+  string JES_result_string = "";
+  if(useCaloJets){
+    JES_result_string = Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JES/JES_caloJets_%s.root",saveSuffix.Data());
+  }
+  else{
+    JES_result_string = Form("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JES/JES_PFJets_%s.root",saveSuffix.Data());
+  }
 
 
-  TFile *JES_result_file = TFile::Open(Form("/home/clayton/Analysis/code/bJetMuonTaggingAnalysis/rootFiles/JES/JES_%s.root",saveSuffix.Data()),"recreate");
+  TFile *JES_result_file = TFile::Open(JES_result_string.c_str(),"recreate");
   
   JES_result_b->Write();
   JES_result_i->Write();

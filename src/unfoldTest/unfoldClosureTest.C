@@ -341,11 +341,29 @@ TH1D* projY(TH2D *h, const char *name){
 //  scan's own var-binned axis.
 //====================================================================================
 
-const int    kVarBinN = 10;
-const double kVarBinEdges[kVarBinN] = {60,70,80,90,100,120,150,200,300,500};
+//  Zero every reco bin whose upper edge is at or below the floor.  Callers take
+//  truth from the untruncated matrix, so jets reconstructed below the floor
+//  become misses -- the treatment calculateJetsPerZ.cc applies to data.
+TH2D* truncateRecoBelow(TH2D *h, double floor, const char *name){
+  TH2D *t = (TH2D*) h->Clone(name);
+  t->SetDirectory(0);
+  for(int ix = 0; ix <= t->GetNbinsX()+1; ix++){
+    if(t->GetXaxis()->GetBinUpEdge(ix) > floor + 1e-6) continue;
+    for(int iy = 0; iy <= t->GetNbinsY()+1; iy++){
+      t->SetBinContent(ix,iy,0.);
+      t->SetBinError(ix,iy,0.);
+    }
+  }
+  return t;
+}
+
+//  Default edges; the varBinEdges argument of unfoldClosureTest replaces them
+//  (e.g. to measure the optimal iteration count in an analysis's own binning).
+std::vector<double> kVarBinEdgesV = {60,70,80,90,100,120,150,200,300,500};
 
 TH2D* rebinToVarBins(TH2D *h, const char *name){
-  TH2D *out = new TH2D(name,h->GetTitle(),kVarBinN-1,kVarBinEdges,kVarBinN-1,kVarBinEdges);
+  const int nE = (int) kVarBinEdgesV.size();
+  TH2D *out = new TH2D(name,h->GetTitle(),nE-1,kVarBinEdgesV.data(),nE-1,kVarBinEdgesV.data());
   out->SetDirectory(0);
   out->Sumw2();
   for(int ix = 1; ix <= h->GetNbinsX(); ix++){
@@ -1264,9 +1282,21 @@ void unfoldClosureTest(TString sample = "C1",              // pp, C1, C2, C3, C4
                                                             // Lets the (even) distorted pseudo-data come from a
                                                             // more specific selection (e.g. muTagged) than the
                                                             // (odd) response actually being unfolded with.
-                       bool   varRebin = false){           // manually rebin the native (fixed-bin) response(s)
+                       bool   varRebin = false,            // manually rebin the native (fixed-bin) response(s)
                                                             // to kVarBinEdges here, instead of reading the scan's
                                                             // separately-booked "_var_" histogram
+                       double recoFloor = 0.,              // drop reco bins below this from response and
+                                                            // pseudo-data; truth keeps them (as misses)
+                       TString varBinEdges = ""){          // with varRebin: comma-separated edges replacing
+                                                            // kVarBinEdgesV, e.g. "50,60,70,80,100,120,150,200,300,500"
+
+  if(!varBinEdges.IsNull()){
+    kVarBinEdgesV.clear();
+    TObjArray *tok = varBinEdges.Tokenize(",");
+    for(int i = 0; i < tok->GetEntries(); i++) kVarBinEdgesV.push_back(((TObjString*)tok->At(i))->String().Atof());
+    delete tok;
+    if(!varRebin) std::cout << "unfoldClosureTest: varBinEdges given without varRebin -- ignored\n";
+  }
 
   //  The spectrum that gets unfolded, and the truth it is compared to, are
   //  ALWAYS the pThat-weighted ones.  Only the response changes:
@@ -1398,6 +1428,10 @@ void unfoldClosureTest(TString sample = "C1",              // pp, C1, C2, C3, C4
     outTag    += "_varRebin";
     respTitle += ", manual variable bins";
   }
+  if(recoFloor > 0.){
+    outTag    += Form("_recoFloor%.0f", recoFloor);
+    respTitle += Form(", reco > %.0f GeV", recoFloor);
+  }
 
   //---- distortion selection ---------------------------------------------------
   distortion.ToLower();
@@ -1500,8 +1534,9 @@ void unfoldClosureTest(TString sample = "C1",              // pp, C1, C2, C3, C4
       std::cout << "unfoldClosureTest: varRebin does not support includeUnmatched\n";
       return;
     }
-    std::cout << "manually rebinned to " << kVarBinN-1 << " variable-width bins ("
-              << kVarBinEdges[0] << "-" << kVarBinEdges[kVarBinN-1] << " GeV)\n";
+    std::cout << "manually rebinned to " << kVarBinEdgesV.size()-1 << " variable-width bins:";
+    for(double e : kVarBinEdgesV) std::cout << " " << e;
+    std::cout << " GeV\n";
   }
 
   //  Rescale every gen row of the unweighted matrix by (weighted truth) /
@@ -1541,12 +1576,20 @@ void unfoldClosureTest(TString sample = "C1",              // pp, C1, C2, C3, C4
 
   }
 
+  //  Reco floor: the matrices handed to RooUnfold and the measured projections
+  //  lose their sub-floor reco bins; truth always comes from the untruncated
+  //  matrix, so those jets are misses and get corrected for as inefficiency.
+  //  h_response_train/test themselves stay untruncated -- the distortion below
+  //  clones the training one and needs its full truth.
+  TH2D *h_resp_train_u = (recoFloor > 0.) ? truncateRecoBelow(h_response_train,recoFloor,"h_resp_train_floor") : h_response_train;
+  TH2D *h_resp_test_u  = (recoFloor > 0.) ? truncateRecoBelow(h_response_test ,recoFloor,"h_resp_test_floor")  : h_response_test;
+
   // training half -> response matrix and prior
-  TH1D *h_meas_train  = projX(h_response_train,"h_meas_train");
+  TH1D *h_meas_train  = projX(h_resp_train_u,"h_meas_train");
   TH1D *h_truth_train = projY(h_response_train,"h_truth_train");
 
   // testing half -> what gets unfolded, and what we compare against
-  TH1D *h_meas_test  = projX(h_response_test,"h_meas_test");
+  TH1D *h_meas_test  = projX(h_resp_test_u,"h_meas_test");
   TH1D *h_truth_test = projY(h_response_test,"h_truth_test");
 
   //  unmatched reco -> fakes, unmatched gen -> inefficiency.  Added to the
@@ -1577,7 +1620,7 @@ void unfoldClosureTest(TString sample = "C1",              // pp, C1, C2, C3, C4
   const bool unfoldWithOddHalf = doDistort;
   RooUnfoldResponse response(unfoldWithOddHalf ? h_meas_test     : h_meas_train,
                              unfoldWithOddHalf ? h_truth_test    : h_truth_train,
-                             unfoldWithOddHalf ? h_response_test : h_response_train,
+                             unfoldWithOddHalf ? h_resp_test_u   : h_resp_train_u,
                              "response",cfg.title);
 
   //---- distorted truth --------------------------------------------------------
@@ -1649,7 +1692,8 @@ void unfoldClosureTest(TString sample = "C1",              // pp, C1, C2, C3, C4
       }
     }
 
-    h_meas_test  = projX(h_dist,"h_meas_distorted");
+    h_meas_test  = projX((recoFloor > 0.) ? truncateRecoBelow(h_dist,recoFloor,"h_dist_floor") : h_dist,
+                         "h_meas_distorted");
     h_truth_test = projY(h_dist,"h_truth_distorted");
 
     //  The pseudo-measurement is folded from the training half, so its

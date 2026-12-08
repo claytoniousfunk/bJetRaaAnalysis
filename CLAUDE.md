@@ -100,9 +100,90 @@ Since 2026-11-09 the nominal N_Z is the **published** CMS Z yield converted with
 the luminosity, not our own Z->mumu count: PbPb from PRL 127 (2021) 102002,
 pp from the 5.02 TeV total cross section times the |y_Z| < 2.1 fraction
 (0.763, Pythia 8). Everything is in `headers/publishedData/CMS_ZYield_5p02TeV.h`.
-`BJET_NZ_SOURCE=own` restores our count (outputs `_ownNZ`). N_Z cancels in the
+`BJET_NZ_SOURCE=own` restores our count (outputs `_ownNZ`).
+Since 2026-12-04 (user) the AN no longer mentions our own count at all: the published N_Z is used without
+cross-checks there (own-count appendix dropped from the build; the code switch and studies stay in the repo). N_Z cancels in the
 double ratio R_Z(b)/R_Z(incl). `calculateJetsPerZ.cc` and the legacy calo chains
 still use our own count.
+Since 2026-12-06 (user: "brush this small difference under the rug") the PbPb luminosity of the N_Z conversion is the
+published 1.696 nb^-1 (`lumiAA` in `CMS_ZYield_5p02TeV.h`, was our certified 1.689): PbPb N_Z and R_Z(incl), R_Z(b) x0.9959
+(0.41%), pp, double ratio, R_CP and the b fraction unchanged. Rebuilt: inclusive deck, `_pt7bins`, `_fineAxis` (+ drops, smoothSys) and the
+7-bin b nominal (PbPb chain, systematics, drops, smoothSys); drivers and logs `rootFiles/systematics/log_lumi1696_2026-12-06/`,
+backups `backup_2026-12-06_preLumi1696/`. The 7-bin inclusive step must run interpreted (no `+`), ACLiC does not see
+`BJET_PT_7BINS`. The `_to200` files, the other tags and `inclusiveJetRAA_PF.C` outputs still carry 1.689. AN updated.
+Since 2026-12-06 (user) the f_y uncertainty (pubZAcc, 1.3%) is NEGLIGIBLE and not propagated: `pubZ::relUncFy()` returns 0
+(`BJET_FY_UNC=1` restores it); central values unchanged, pp R_Z / b per Z normalization 1.62 -> 0.95% (R_Z incl 7.46 / 4.94 /
+3.89 / 3.76%). Same chain rebuilt, logs `rootFiles/systematics/log_pubZAccOff_2026-12-06/`, backups `backup_2026-12-06_prePubZAccOff/`. AN updated.
+
+## N_opt = MSE minimum
+
+Since 2026-12-07 (user: "take N_opt to be the minimum of the MSE instead of the plateau idea") the Bayes N of every
+tilted-truth closure is the ABSOLUTE MSE MINIMUM (`optimalN()` in `headers/functions/dataDrivenPrior.h`; was the 5% plateau
+`plateauN()`, 2026-11-05 to 12-07; `BJET_NOPT_RULE=plateau` restores it). b jets unchanged (minimum = plateau: pp 2, PbPb
+2 / 2 / 2 / 1, no lower minimum to N = 50). Inclusive (derived inside `inclusiveJetsPerZSys_PF.C`): pp 2, PbPb 11 / 6 / 4 / 2
+from 0-10 to 50-80% (was 6 / 5 / 3 / 2). Inclusive R_Z within 3%, double ratio within 3% (0-10%), 0-10% double-ratio total
+syst. 14-29 -> 17-32% (smoothSys; inclusive JES / JER at 80-100 GeV). Rebuilt: inclusive deck, `_pt7bins`, `_fineAxis`
+(+ drops, smoothSys), PbPb chain, 7-bin b systematics (+ drops, smoothSys); drivers and logs
+`rootFiles/systematics/log_nOptMin_2026-12-07/`, backups `backup_2026-12-07_preNOptMin/`. AN updated.
+
+## b-purity buffer bins (60-80 GeV)
+
+Since 2026-12-07 (user: "make them nominal") the unfolding buffer bins 60-70 and 70-80 GeV take the purity of the SAME
+SURFACE FIT run there (`studySurfaceFitLowPt_PF.C`), not the pTrel-only purity rescaled through the four-category fit.
+Rebuilding the nominal purity files by the older recipes restores the old buffers: rerun `studySurfaceFitLowPt_PF.C`,
+`makeDirectBufferPurityFiles_PF.C` and `log_directBufNominal_2026-12-07/drivers/install.C` after them. Double ratio at
+80-90 GeV -4 to -10%, <= 4% above; the smoothing moves the 200-300 GeV systematics (0-10% R_Z(b) total 36 -> 41%).
+Chain rerun (N unchanged), drivers and logs `rootFiles/systematics/log_directBufNominal_2026-12-07/`, backups
+`backup_2026-12-07_preDirectBuf/`. AN tables, figures and quoted numbers updated. Other tags keep the old buffers.
+
+## Heavy-weight light jets removed from the PbPb templates
+
+Since 2026-12-07 (user: "apply option 1"; they saw entries near CSVv2 = 1 in the light templates) single simulated jets with
+very large weights are removed from the P+H DiJet light maps and from its allJets maps: cells with N_eff < 3 and mean
+weight > 30 x the median light cell of the class and jet-pT bin (`headers/functions/lightTemplateOutliers.h`, applied
+inside `p2d::fillCounts` and `migVariant`; `BJET_PH_LIGHT_OUTLIERS=keep` = before). It removes much of the central low-pT
+light yield (0-10% 80-90 GeV light / non-b 29 -> 17%), but the purity moves <= 0.009, R_Z(b) <= 0.9%, pp identical, N
+unchanged; 0-10% light effective jets 5-9 -> 25-42 per window and chi2 better. Rebuilt purity, sources, chain, closure,
+figures, AN numbers; drivers and logs `rootFiles/systematics/log_outlierNominal_2026-12-07/`, backups
+`backup_2026-12-07_preOutlier/`. Four-category / TVF / 80-200 comparison variants not rebuilt.
+
+## PbPb light template = dijet sample only
+
+Since 2026-12-07 (user: "make it nominal"; light jets of the enriched samples are expected to lack the decay-in-flight
+muons of dijet light jets, not verified) the PbPb LIGHT template shape of the surface fit comes from the DiJet sample alone
+(b: all three samples, c: DiJet + MuJet; `defaultSamples()` in `fitPtRelCSVv2Cut_PF_PbPb.C`; `BJET_PH_LIGHT=all` =
+before). Purity moves -0.020 to +0.006 (30-50% 200-300 GeV +0.028), R_Z(b) and double ratio -4.7 to +4%, pp identical,
+N unchanged. COST: the light template is thin in central (0-10%: 5-9 effective jets per window below 120 GeV), the fitted
+model is visibly spiky and chi2 worse there (80-90 GeV 1233 -> 1396). Rebuilt purity, sources, chain, figures and AN;
+drivers and logs `rootFiles/systematics/log_lightDJNominal_2026-12-07/`, backups `backup_2026-12-07_preLightDJ/`.
+The four-category, TVF and 80-200 comparison variants were NOT rebuilt (three-sample light).
+
+## b-jet JES fit order
+
+Since 2026-12-07 (user: "make it nominal") the b-jet JES shift is applied to a FOURTH-order log-polynomial fit of the
+measured b spectrum (`jeuBOrder()` in `headers/functions/jeuShift.h`; was cubic, which misses the central data above
+150 GeV on the 80-300 GeV range; `BJET_JEU_ORDER=3` = before). Central values unchanged; 0-10% R_Z(b) total at
+200-300 GeV 41 -> 36%. Only `_csvV2_2D7bins_nIterOpt` rebuilt (+ drops, smoothSys), logs
+`rootFiles/systematics/log_jesOrd4Nominal_2026-12-07/`, backups `backup_2026-12-07_preJESord4/`. AN updated.
+
+## PbPb b-jet response
+
+Since 2026-12-07 (user: "make it nominal") the PbPb muon-tagged b response is the ANALYSIS-muon-tag PYTHIA+HYDJET DiJet scan of
+2026-11-12 (`rootFiles/BJetPerZ_PFJets/responses/PbPb_bResponse_anaMuTag_DiJet.root`, built by
+`src/calculateBJetsPerZ/makePbPbBResponse_anaMuTag_PF.C`; switch `pbpbRespVariant()` in `purityVariant.h`), not the February 2026
+jet-tree-tag one (`BJET_PBPB_RESP=feb`). The MuJet + BJet combination was NOT adopted (disagrees with DiJet in 0-10% at low gen
+pT). N unchanged (PbPb 2 / 2 / 2 / 1); R_Z(b) and double ratio x0.98-1.06 (largest 0-10%), pp unchanged. Rebuilt for
+`_csvV2_2D7bins_nIterOpt` only; drivers and logs `rootFiles/systematics/log_anaRespNominal_2026-12-07/`, backups
+`backup_2026-12-07_preAnaResp/`. AN updated. The to-200 / HF / TVF and JES-correlation comparison figures keep the February response.
+
+## Combinatorial-jet systematic
+
+Since 2026-12-06 (user: use the non-closure of the emulation, AN fig:csJetVsForest) the inclusive chain has a `fakeJets`
+source: the PbPb fake estimate scaled by 1 +- fakeNC (`fakeNC[]` in `inclusiveJetsPerZSys_PF.C`; max |emulated / forest - 1|
+over 60-150 GeV per class, 50-80 ... 0-10%: 0.7 / 0.3 / 0.4 / 1.8%), spectrum unfolded again. Central values unchanged;
+0.01% (10-80%) and <= 0.13% (0-10%, R_CP) on R_Z, totals move < 0.001%. `BJET_FAKE_NC=0` = no source (before). Rebuilt:
+inclusive deck, `_pt7bins`, `_fineAxis` (+ drops, smoothSys) and the 7-bin b systematics (PbPb chain not rerun); drivers and
+logs `rootFiles/systematics/log_fakeNC_2026-12-06/`, backups `backup_2026-12-06_preFakeNC/`. AN updated.
 
 ## ptRel fit binning
 
@@ -113,6 +194,43 @@ old fits under a `_bin0p5` suffix.
 
 ## Nominal b purity
 
+Since 2026-12-01 (user: "I don't like that we cant get closure with the chi2 surface fit. I think we should go back to
+the poisson+bb surface fit as nominal") the 7-bin nominal purity is the **SIMPLE SURFACE FIT** again (25 x 25 muon ptRel x
+CSVv2 cells, f_b free, c / light at MC, Poisson + Barlow-Beeston lite; the 11-22 to 11-30 nominal described below):
+`bPuritySys_*_csvV2_2D7bins.root` are copies of `_csvV2_2D7binsSurfMinuit`, and every chain output under
+`_csvV2_2D7bins_nIterOpt` is bit-identical to the 11-22 surface-nominal results (`backup_2026-11-30_preTVF/`). The
+4-category HistFactory fit is the variant `_csvV2_2D7bins4cat[_nIterOpt]` (full chain), the TVF chi2 results are linked
+under `_csvV2_2D7binsTvf_nIterOpt`; HistFactory-nominal outputs in `backup_2026-12-01_preSurfaceNominal/`. **The AN is
+updated** (2026-12-04). Purity reruns: `PURITY_FIT_SURFACE` defined, `BJET_SS_ENGINE` unset, no fitBias.
+
+SUPERSEDED 2026-12-01: since 2026-11-30 evening (user: "make histfactory nominal and rerun the whole thing") the 7-bin nominal purity is the
+**4-CATEGORY HISTFACTORY 2D FIT** again (CSVv2 edges 0.54 / 0.84 / 0.96, MC tagger shapes, every source smoothed as on
+11-19, no fitBias): `bPuritySys_*_csvV2_2D7bins.root` are copies of `_csvV2_2D7bins4cat` (the 11-19 to 11-22 nominal),
+and the chain under `_csvV2_2D7bins_nIterOpt` is bit-identical to the 11-22 results. The purity and every source were
+rebuilt from scratch with the current code and reproduce the 11-19 files. Variants: the TVirtualFitter chi2 surface fit
+of the paragraph below is `_csvV2_2D7binsTvf[_nIterOpt]`, the Minuit2 surface fit `_csvV2_2D7binsSurfMinuit`; files of
+the TVF day in `backup_2026-11-30_preHFNominal/`. The AN is updated (purity method, closure, systematics, results).
+
+SUPERSEDED the same evening: from 2026-11-30 (user: "I think we go with TVirtual fitter") the 7-bin nominal purity was the same 25 x 25 SURFACE fit
+minimized as a GLOBAL CHI2 THROUGH TVirtualFitter (ROOT tutorial fit2dHist.C pattern; sigma^2 = data + template MC
+variance, N and f_b free, empty cells skipped; `src/plots/bPurity/tvfChi2Fit.h`, switch `BJET_SS_ENGINE=tvf` in
+`ssurf::psimple`, outputs `_tvf`), still under the tag `_csvV2_2D7bins[_nIterOpt]`. Its sources were remeasured with it
+(`_surf_tvf` files) plus a NEW uncorrelated source `fitBias` = the chi2's Poisson-toy closure bias per window, NOT
+smoothed (`closureSurfaceTVF_PF.C`, `makePurityFitBias_PF.C`; the chi2 is biased low in sparse windows: 50-80% above
+120 GeV up to 24%, 200-300 GeV 11-25% in PbPb). The chi2 purity also moves with any template reshaping, so its purity JER
+is 6-18% (user chose to keep it as measured). The Minuit2 Poisson + Barlow-Beeston surface fit (nominal 11-22 to 11-30)
+is `_csvV2_2D7binsSurfMinuit`; previous purity / chain files in `backup_2026-11-30_preTVF/`. Recipe in MACROS.md
+(TVirtualFitter-nominal row). The AN is updated (purity method, closure, systematics, results).
+
+Since 2026-11-22 (user: "i want the simple surface fit to be the nominal method") the 7-bin nominal purity is the
+**SIMPLE SURFACE FIT** (`systematics_simpleSurface_PF.C`: muon ptRel x CSVv2 in 25 x 25 cells, f_b the only free
+parameter, c / light at MC, Poisson + Barlow-Beeston lite), written UNDER THE SAME TAG `_csvV2_2D7bins[_nIterOpt]`, so
+every downstream name is unchanged. Its sources are remeasured with the surface fit and smoothed as before (compile switch
+`PURITY_FIT_SURFACE` in `refitPurityJESJER_migrate_PF.C` / `refitPurityCMult_PF.C`, outputs `_surf`); the c / light source
+is the LIGHT yield x 0.8-1.2, stored under the name `cMult`. N_iter unchanged. The 4-category fit below is the variant
+`_csvV2_2D7bins4cat`; previous files in `backup_2026-11-22_preSurface/`. Recipe in MACROS.md (surface-nominal row).
+The 4-bin `_csvV2_2D` files and the AN still carry the 4-category fit.
+
 Since 2026-11-12 the nominal b purity is the **2D muon ptRel x CSVv2 fit** (4 CSVv2
 categories, HistFactory, MC tagger shapes), with its own purity systematics from
 `src/systematics/systematics_CSVv2_2D_PF.C` and **no working-point and no fit-range source** (fitRangeHigh
@@ -122,15 +240,95 @@ CSVv2-loose cut fit (`_csvV2loose`, nominal 2026-10-28 to 11-12) is untouched; s
 results macros still default to its tag, so pass `_csvV2_2D` explicitly. The 2D model
 is rejected by the data in pp and central 80-120 GeV. Recipe in MACROS.md.
 
+Since 2026-11-19 (user) the purity **JES / JER** of the 7-bin nominal are the smoothed migration refit: template
+jets moved between jet-pT bins (JES +-, JER = expected +15% smearing), data fixed, 2D fit redone, 50 template toys,
+then a + b ln(pT/100) fitted per system (JES = (up - down)/2). It replaced the T_var / T0 template-ratio JES / JER, which
+was template statistics (0-10% JER 21% at 80-100 GeV, now 2.7%). Old purity files in `backup_2026-11-19_preMigJES/`.
+Also since 2026-11-19 (user) the **c-fraction** source (c yield x 0.8-1.2) is remeasured per window and smoothed
+the same way, weights 1 / (purity stat. error)^2, no toys (`refitPurityCMult_PF.C`, `replacePuritySources_PF.C`).
+Previous files in `backup_2026-11-19_preCMsm/`.
+Since 2026-11-19 (user: "combine all three") EVERY purity source is smoothed vs pT: the g->bb share (x0.94 / 1.41)
+and the uncorrelated mu-jet pairs the same way, and the c fraction with a monotonic envelope over its zero crossing
+(chord of |fit| in ln pT, 85-175 GeV). Previous files in `backup_2026-11-19_preSmoothAll/`.
+
+## Nominal reported range 80-300 GeV
+
+Since 2026-12-04 (user: "lets stay out to 300 and make that nominal") the 7-bin b-jet results are reported at
+**80-300 GeV**, bins 80 90 100 110 120 135 150 200 300, unfolding overflow [300, 500] (`bOfLo = bReportHi()`,
+`headers/functions/purityVariant.h`: 300 under `BJET_PT_7BINS`, 200 on the 4-bin axis). Before, the overflow started at
+200 and the drawn 200-300 point was the 200-500 average (PbPb also lacked its 300-500 jets: purity 0 there). Same tag
+`_csvV2_2D7bins_nIterOpt`; N re-derived on 80-300: pp 2, PbPb **2 / 2 / 2 / 1** (0-10 ... 50-80%; was 3 / 3 / 2 / 1).
+The 300-500 purity buffer = the 200-300 fit (value and abs. syst., relative sources kept). `BJET_REPORT_HI=200` = the
+old range, outputs `_to200` (old nominal copied under `_csvV2_2D7bins_to200[_nIterOpt]`); `tools/smoothSysSources.C`
+4th arg bHi (300; 200 for 80-200 files). Plot macros default to 300 (file names plain at 300, `_to<x>` otherwise).
+Backups `rootFiles/systematics/backup_2026-12-04_preTo300/`, logs `log_to300_2026-12-04/`. The smoothing (line in ln pT)
+continues the central JES rise to 300: 0-10% R_Z(b) JES 14-25% raw, 15-33% smoothed. **The AN is updated** to the full
+current nominal (surface-fit purity, JES pp-PbPb uncorrelated, 80-300). `figures/systematics/systematics_7bins_overview.pdf`
+(25 pages, breakdowns from the `_smoothSys` files) is rebuilt by `rootFiles/systematics/log_to300_2026-12-04/drivers/buildOverview.sh`.
+The HF / TVF comparison figures are left on 80-200 (user: not needed for now).
+
 ## Nominal b-jet binning
 
 Since 2026-11-16 (user: "make 7 bins nominal") the b-jet results are reported in **7 jet-pT bins**,
-80 90 100 110 120 135 150 200 GeV, with the re-tuned N (pp 2; PbPb 1, 2, 3, 3 from 50-80% to 0-10%).
+80 90 100 110 120 135 150 200 GeV, with the re-tuned N (pp 2; PbPb 1, 2, 3, 3 from 50-80% to 0-10%;
+since 2026-12-04 the range is 80-300 and N is 1, 2, 2, 2, see the section above).
 Results tag `_csvV2_2D7bins_nIterOpt`; the AN uses it. The **code default is still 4 bins**: every
 7-bin chain step needs `root -l -b -q -e '#define BJET_PT_7BINS 1' ...` with
 `BJET_PURITY_VARIANT=csvV2__2D7bins BJET_NITER=opt` (the chain refuses a tag without "7bins"),
 and the purity-study macros follow the same define (`ptBinTag()` gives their outputs `_7bins`).
 The 4-bin `_csvV2_2D` files remain as the previous nominal. Recipe in MACROS.md.
+
+## Nominal trigger stitch (inclusive jets)
+
+Since 2026-11-17 (user) the inclusive spectrum is stitched by **prescales**: Jet100 unprescaled,
+Jet80 scaled by its recorded HLT prescale, MinBias by the Jet100-bit event count, switch points
+pp 115 / 145 GeV, PbPb 120 / 140, 130 / 150, 145 / 155, 170 / 180 GeV from 50-80% to 0-10%. It is
+the default of `inclusiveJetsPerZSys_PF.C` in mode `MBcaloMatched` with the nominal classes, under
+the plain file names. `BJET_INCL_STITCH=shape` restores the spectrum-matched stitch (outputs
+`_shapeStitch`). The centrality-slice modes (`cent != ""`) and `calculateJetsPerZ.cc` still use
+spectrum matching. Only the `_csvV2_2D7bins_nIterOpt` and `_csvV2_2D7binsPtRelJES_nIterOpt` b-jet
+files were rebuilt; every other tag's double ratio carries the old stitch. The AN is not updated.
+Recipe and numbers in MACROS.md (prescale-stitch row).
+
+## Nominal JER scheme
+
+Since 2026-11-19 (user: "Lets go with unsmeared + 15%") every PF unfolding response (inclusive, pp b,
+PbPb b) is the simulation's own, UNSMEARED, and the JER variation smears it to 1.15 x the simulated
+width (`headers/functions/jerSmear.h`). 2026-11-05 to 11-19 the nominal was smeared x1.10 with a
+further x1.10 variation (`BJET_JER_SCHEME=hin18014`); `old` = unsmeared + 20%. Only the 7-bin
+`_csvV2_2D7bins_nIterOpt` and `_csvV2_2D7binsPtRelJES_nIterOpt` b-jet files and the inclusive deck,
+`_pt7bins` and `_fineAxis` files were rebuilt; every other tag still carries the x1.10 scheme. The AN is
+not updated. Numbers in MACROS.md (JER rows).
+
+## JES correlation pp vs PbPb
+
+Since 2026-12-03 (user, after discussion with Olga) the JES (`JEU` source) is **UNCORRELATED between pp and
+PbPb**: on R_Z(incl) and R_Z(b) the two systems' shifts add in quadrature; in the double ratio b and inclusive stay
+correlated WITHIN each system (PbPb(b)/PbPb(incl), pp(b)/pp(incl) per variation) and the two systems add in
+quadrature. Switch `jeuPPCorrOldOn()` in `headers/functions/purityVariant.h`, used by `inclusiveJetsPerZSys_PF.C` and
+`bJetsPerZSys_PF_PbPb.C`; `BJET_JEU_PPCORR=1` = the old correlated treatment (outputs `_jeuPPCorr`). File names keep
+`_JEUppCorr` as a legacy label. Rebuilt: inclusive deck, `_pt7bins`, `_fineAxis` (+ drops, smoothSys) and the 7-bin
+b nominal `_csvV2_2D7bins_nIterOpt` (+ drops, smoothSys); every other tag still carries the correlated JES. Backups
+`rootFiles/systematics/backup_2026-12-03_preJEUppUncorr/`, logs `log_JEUppUncorr_2026-12-03/`. Figure
+`src/systematics/plotJEUppCorrVsUncorr_PF.C`. AN and results figures updated 2026-12-04 (80-300 nominal).
+
+## Muon efficiency scale factor = 1
+
+Since 2026-12-04 (user: "assume the scale factors are 1 for now in muon reco") the data-to-simulation
+muon-efficiency scale factor is ONE in pp too (PbPb never had one): `correctMuonRecoEff_caloJets_pp.C`
+no longer divides by 0.9953 and assigns no uncertainty of its own (the muonEff source of
+`bJetsPerZSys_PF_PbPb.C` stays). `BJET_PP_MUSF=tnp` = the tag-and-probe SF. Rerun for the 7-bin nominal
+only (logs `rootFiles/systematics/log_muSF1_2026-12-04/`, backups `backup_2026-12-04_preMuSF1/`): pp b
+per Z x0.9953, R_Z(b) and double ratio x1.0047, every systematic unchanged. AN updated.
+
+## Muon efficiency uncertainty = flat 5%
+
+Since 2026-12-07 (user: "Yes, flat 5%") the b-jet `muonEff` source is a flat 5% on EVERY quantity that depends on the muon
+efficiency (spectra, b fraction, R_Z, R_CP, double ratios), NOT combined over the two systems of a ratio (`flatRel` in
+`bJetsPerZSys_PF_PbPb.C`; `BJET_MUEFF=binned` = the per-system tag-and-probe values, 0.8-4.1%). Central values and systematic
+bands unchanged; normalization R_Z(b) 6.3-9.0%, double ratio 5%, b R_CP 9.6-10.2%. Rebuilt for `_csvV2_2D7bins_nIterOpt` only;
+drivers and logs `rootFiles/systematics/log_muEff5_2026-12-07/`, backups `backup_2026-12-07_preMuEff5/`. AN 12.2 simplified.
+The 5% is a judgment (covers the old 4.1% and a ~5-point gap in 0-10% to what CMS arXiv:2404.17377 implies, not like for like).
 
 ## Key constants (`headers/AnalysisSetup/common.h`)
 

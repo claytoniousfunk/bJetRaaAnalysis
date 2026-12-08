@@ -42,6 +42,11 @@
 //
 // Output  figures/unfoldTest/unfold_PYTHIAHYDJET_caloJets_JEUShiftRatio.pdf
 //         (one file per class, _0to10pct ... _50to80pct: unfolded spectra on top, gen ratio below)
+//         rootFiles/JEU/unfold_PYTHIAHYDJET_caloJets_JEUShift.root -- the spectra
+//         behind the ratios, on the 5 GeV scan axis, so a consumer can form
+//         shifted/nominal on its own binning (plotJetsPerZ_CP.C does):
+//           reco_{nominal,up,down}_C<i>        reco, floor applied
+//           gen_{nominal,up,down}_N<n>_C<i>    unfolded, n = 1..4 iterations
 //
 // Usage: root -l -b -q -e 'gSystem->Load("/home/clayton/Programs/RooUnfold/build/libRooUnfold.so");
 //                          gInterpreter->AddIncludePath("/home/clayton/Programs/RooUnfold/build");'
@@ -61,6 +66,7 @@
 #include "TPad.h"
 #include "TLegend.h"
 #include "TLatex.h"
+#include "TNamed.h"
 #include "../../headers/plotting/coarseCent.h"
 #include "TSystemDirectory.h"
 #include "TList.h"
@@ -73,9 +79,11 @@ namespace {
 const char *repo   = "/home/clayton/Analysis/code/bJetRaaAnalysis";
 const char *mcDir  = "rootFiles/scanningOuput/PYTHIAHYDJET/";
 const char *outPdf = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/unfoldTest/unfold_PYTHIAHYDJET_caloJets_JEUShiftRatio.pdf";
+const char *outRoot = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JEU/unfold_PYTHIAHYDJET_caloJets_JEUShift.root";
 
 const double recoFloor = 50.;
-const int    nIterNominal = 2, nIterMax = 4;
+// gen_*_N<n> stored up to nIterMax for consumers that read them at their own N
+const int    nIterNominal = 2, nIterMax = 15;   // 15 since 2026-12-07 (0-10% inclusive N_opt 11, MSE minimum)
 const double xLo = 50., xHi = 400.;
 
 // wide bins for the ratios; every edge on the 5 GeV grid
@@ -148,11 +156,12 @@ bool openHalves(const char *genTag, const char *shift, TFile *&fe, TFile *&fo)
   return true;
 }
 
+// fo == nullptr: a single full-sample response file (respFile argument)
 TH2D* sumHalves(TFile *fe, TFile *fo, const char *name, const char *tag)
 {
-  TH2D *a = (TH2D*) getH(fe, name), *b = (TH2D*) getH(fo, name);
-  if(!a || !b) return nullptr;
-  TH2D *r = (TH2D*) a->Clone(tag); r->SetDirectory(nullptr); r->Add(b);
+  TH2D *a = (TH2D*) getH(fe, name), *b = fo ? (TH2D*) getH(fo, name) : nullptr;
+  if(!a || (fo && !b)) return nullptr;
+  TH2D *r = (TH2D*) a->Clone(tag); r->SetDirectory(nullptr); if(b) r->Add(b);
   return r;
 }
 
@@ -169,9 +178,21 @@ const char *centLabel[5] = {"", "0-10%", "10-30%", "30-50%", "50-80%"};
 
 } // namespace
 
-void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftTag, const char *scanFile = "")
+// respFile (optional, scan mode only): one full-sample nominal response file with
+// coarse C1..C4 (e.g. an ultraFine response merged by
+// tools/mergeUltraFineToNominalCent_response.C) in place of the calo even + odd
+// halves; nominalTag is then ignored. coll names the outputs (caloJets ->
+// unfold_PYTHIAHYDJET_caloJets_JEUShift.root, caloMatchedPF -> ..._caloMatchedPF_...).
+// caloMatchedPF, 2026-10-07: scanFile = the 2026-10-06 calo-matched DiJet
+// pThat-15 template scan, respFile = the merged 2026-10-06 calo-matched anaMuTag
+// response; JEU from Autumn18_HI_V8_MC_Uncertainty_AK4PF.
+void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftTag, const char *scanFile = "",
+                                      const char *respFile = "", TString coll = "caloJets")
 {
   initPlotStyle();
+  TString outPdfS = outPdf, outRootS = outRoot;
+  outPdfS.ReplaceAll("caloJets", coll); outRootS.ReplaceAll("caloJets", coll);
+  outPdf = outPdfS.Data(); outRoot = outRootS.Data();
   TFile *fe[3], *fo[3];
   const char *shiftName[3] = {"", "_applyJEUShiftUp", "_applyJEUShiftDown"};
   printf("input scans:\n");
@@ -182,17 +203,29 @@ void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftT
     if(!fscan || fscan->IsZombie()){ printf("ERROR: cannot open %s\n", scanFile); return; }
     printf("  reco spectra from %s\n", scanFile);
   }
-  for(int v = 0; v < (fromScan ? 1 : 3); v++)
+  const bool oneResp = respFile && respFile[0];
+  if(oneResp && !fromScan){ printf("ERROR: respFile needs scanFile (the shifted spectra come from the scan)\n"); return; }
+  if(oneResp){
+    fe[0] = TFile::Open(respFile); fo[0] = nullptr;
+    if(!fe[0] || fe[0]->IsZombie()){ printf("ERROR: cannot open %s\n", respFile); return; }
+    printf("  response %s\n", respFile);
+  }
+  else for(int v = 0; v < (fromScan ? 1 : 3); v++)
     if(!openHalves(v == 0 ? nominalTag : shiftTag, shiftName[v], fe[v], fo[v])) return;
 
   gSystem->mkdir(gSystem->DirName(outPdf), kTRUE);
+  gSystem->mkdir(gSystem->DirName(outRoot), kTRUE);
+  TFile *fout = TFile::Open(outRoot, "recreate");
+  TNamed("inputs", Form("nominal response %s; %s", oneResp ? respFile : nominalTag,
+                        fromScan ? Form("reco spectra from %s", scanFile) : Form("shifted responses tag %s", shiftTag))).Write();
+  const char *varName[3] = {"nominal", "up", "down"};
 
   for(int ci = 1; ci <= 4; ci++){
     TH2D *resp2D = sumHalves(fe[0], fo[0], Form("h_matchedRecoJetPt_genJetPt_allJets_C%d", ci), Form("resp2D_%d", ci));
     TH1D *miss   = nullptr;
-    { TH1D *a = (TH1D*) getH(fe[0], Form("h_unmatchedGenJetPt_C%d", ci)), *b = (TH1D*) getH(fo[0], Form("h_unmatchedGenJetPt_C%d", ci));
-      if(!a || !b || !resp2D) return;
-      miss = (TH1D*) a->Clone(Form("miss_%d", ci)); miss->SetDirectory(nullptr); miss->Add(b); }
+    { TH1D *a = (TH1D*) getH(fe[0], Form("h_unmatchedGenJetPt_C%d", ci)), *b = fo[0] ? (TH1D*) getH(fo[0], Form("h_unmatchedGenJetPt_C%d", ci)) : nullptr;
+      if(!a || (fo[0] && !b) || !resp2D) return;
+      miss = (TH1D*) a->Clone(Form("miss_%d", ci)); miss->SetDirectory(nullptr); if(b) miss->Add(b); }
 
     TH1D *reco[3];
     for(int v = 0; v < 3; v++){
@@ -229,6 +262,12 @@ void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftT
       }
     }
 
+    fout->cd();
+    for(int v = 0; v < 3; v++){
+      reco[v]->Write(Form("reco_%s_C%d", varName[v], ci));
+      for(int n = 1; n <= nIterMax; n++) gen[v][n]->Write(Form("gen_%s_N%d_C%d", varName[v], n, ci));
+    }
+
     printf("\n%s: shifted/nominal in wide bins (reco | gen N=1..4)\n pT-bin    up: reco   N1     N2     N3     N4    | down: reco   N1     N2     N3     N4\n", centLabel[ci]);
     TH1D *rReco[2], *rGen[2][nIterMax + 1];
     for(int s = 0; s < 2; s++){
@@ -239,7 +278,7 @@ void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftT
       printf("%4.0f-%-4.0f", wideEdges[b-1], wideEdges[b]);
       for(int s = 0; s < 2; s++){
         printf("   %.3f", rReco[s]->GetBinContent(b));
-        for(int n = 1; n <= nIterMax; n++) printf(" %.3f", rGen[s][n]->GetBinContent(b));
+        for(int n = 1; n <= 4; n++) printf(" %.3f", rGen[s][n]->GetBinContent(b));
         printf("  |");
       }
       printf("\n");
@@ -271,7 +310,7 @@ void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftT
     t.SetTextSize(0.045);
     t.DrawLatex(0.20, 0.17, Form("PYTHIA+HYDJET %s", centLabel[ci]));
     t.SetTextSize(0.038);
-    t.DrawLatex(0.20, 0.11, Form("calo jets, Bayes %d iterations", nIterNominal));
+    t.DrawLatex(0.20, 0.11, Form("%s, Bayes %d iterations", coll == "caloMatchedPF" ? "calo-matched PF jets" : "calo jets", nIterNominal));
 
     bot->cd();
     TH1D *fr = rGen[0][nIterNominal];
@@ -288,5 +327,8 @@ void unfoldPYTHIAHYDJETJetPt_JEUShift(const char *nominalTag, const char *shiftT
     savePdfTight(c, outC);
     delete c;
   }
+
+  fout->Close();
+  printf("\nwrote %s\n", outRoot);
 
 }

@@ -44,7 +44,9 @@ bool bUnfoldUfOf = true;
 // with the reco floor at 50 GeV (bRecoFloorPF), reported from 60 GeV. Nominal: 70 / 80 / floor 70.
 // 2026-11-05 (user: 70 is too close to the first reported bin): nominal reco floor 60 GeV, axis
 // [20, 60) [60, 80) | 80 100 120 150 200 | [200, 500]; 70 before.
-const double bUfSplit = bLowFloorOn() ? 50. : 60., bUfHi = bLowFloorOn() ? 60. : 80., bOfLo = 200.;
+const double bUfSplit = bLowFloorOn() ? 50. : 60., bUfHi = bLowFloorOn() ? 60. : 80., bOfLo = bReportHi();
+// 2026-12-04 (user): bOfLo = bReportHi() (purityVariant.h): 300 on the 7-bin axis, [20, 60) [60, 80) | 80 ... 200 300 | [300, 500];
+// 200 on the 4-bin axis and with BJET_REPORT_HI=200.
 inline double bRecoFloorPF(){ return bLowFloorOn() ? 50. : 60.; }
 
 // Bayes iterations of the b-jet unfolding, shared by unfoldBJetSpectrum_caloJets_pp.C,
@@ -62,7 +64,12 @@ inline double bRecoFloorPF(){ return bLowFloorOn() ? 50. : 60.; }
 // < -90 = the data-like fitted tilt (fitPriorTilt + tiltGenRows), used before.
 double bClosureTilt = 0.3;
 int bNIterPP = bNIterVariant() == 1 ? 6 : bNIterVariant() >= 3 ? 2 : 3;   // BJET_NITER=bias (purityVariant.h, 2026-11-11): 5% plateau on bias^2, pp 6, PbPb 10 / 8 / 6 / 6
-int bNIterPbPb[4] = {bNIterVariant() == 1 ? 10 : bNIterVariant() == 4 ? 6 : bNIterVariant() == 3 ? 3 : 2, bNIterVariant() == 1 ? 8 : bNIterVariant() >= 3 ? 3 : 2, bNIterVariant() == 1 ? 6 : bNIterVariant() >= 3 ? 2 : 1, bNIterVariant() == 1 ? 6 : 1};   // BJET_NITER=opt: 3 / 3 / 2 / 1 (purityVariant.h)
+// BJET_NITER_PBPB="a,b,c,d" (2026-12-07, study): override of bNIterPbPb (0-10, 10-30, 30-50, 50-80%) for a response
+// variant whose MSE optimum differs (combined analysis-tag response: 3,3,2,1). Unset = the values below.
+inline int bNIterEnv(int i, int def){ const char *e = std::getenv("BJET_NITER_PBPB"); if(!e || !*e) return def;
+  int n[4]; if(sscanf(e, "%d,%d,%d,%d", n, n+1, n+2, n+3) != 4){ printf("ERROR: BJET_NITER_PBPB=%s\n", e); exit(1); }
+  printf("b-jet N OVERRIDE, PbPb class %d: %d (default %d)\n", i, n[i], def); return n[i]; }
+int bNIterPbPb[4] = {bNIterEnv(0, bNIterVariant() == 1 ? 10 : bNIterVariant() == 4 ? 6 : bNIterVariant() == 3 ? (bReportHi() > 250. ? 2 : 3) : 2), bNIterEnv(1, bNIterVariant() == 1 ? 8 : bNIterVariant() == 3 ? (bReportHi() > 250. ? 2 : 3) : bNIterVariant() == 4 ? 3 : 2), bNIterEnv(2, bNIterVariant() == 1 ? 6 : bNIterVariant() >= 3 ? 2 : 1), bNIterEnv(3, bNIterVariant() == 1 ? 6 : 1)};   // BJET_NITER=opt: 2 / 2 / 2 / 1 on the 80-300 GeV range (2026-12-04, MSE 5% plateau over 80-300 GeV; = the MSE minimum, the rule since 2026-12-07), 3 / 3 / 2 / 1 with BJET_REPORT_HI=200 (purityVariant.h)
 //   // 0-10, 10-30, 30-50, 50-80%; 2026-11-05, floor 60, clamped harder tilt (3 / 2 / 2 / 1 unclamped softer; 2 / 2 / 2 / 1 at 70); unchanged on the JER-smeared (x1.10) response, 2026-11-05 (30-50%: N = 2 lowers the MSE by 4.7%, just under the 5% plateau rule)
 // Data-driven prior (dataDrivenPrior.h) in the PF b-jet unfolding: false since 2026-10-21 (user, MC
 // prior as for the inclusive jets). true restores the 2026-10-07 tilted-response prior and its

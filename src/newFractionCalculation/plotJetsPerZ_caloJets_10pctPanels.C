@@ -10,8 +10,10 @@
 // scan with centrality_ultraFineCentBins.h.
 //
 // Input is jetsPerZ_caloJets_10pctBins.C's output: trigger-only stitch (MinBias
-// dropped from both systems), manual AK4Calo JEC on every spectrum, N_Z from
-// the 2026-09-24 ultra-fine SingleMuon scan.
+// dropped from both systems), Jet80 + Jet100 on both sides, manual AK4Calo JEC
+// on every spectrum, N_Z from the 2026-09-24 ultra-fine SingleMuon scan. N_Z is
+// read from the file's "nZ" histogram; the table below is only the fallback for
+// files written before it existed.
 //
 // 60-90% carry 218 / 80 / 22 Z and are labelled statistics-limited rather than
 // hidden. Their y range is the same as everyone else's here, so the 80-90%
@@ -42,7 +44,7 @@ const char *tag  [NCls] = {"0to10","10to20","20to30","30to40","40to50",
                            "50to60","60to70","70to80","80to90"};
 const char *label[NCls] = {"0-10%","10-20%","20-30%","30-40%","40-50%",
                            "50-60%","60-70%","70-80%","80-90%"};
-const double nZ  [NCls] = {7275, 5042, 3267, 1939, 1046, 502, 218, 80, 22};
+double nZ  [NCls] = {7275, 5042, 3267, 1939, 1046, 502, 218, 80, 22};
 const long  minZ = 400;
 
 const double ptLo = 80., ptHi = 500.;
@@ -58,6 +60,10 @@ void plotJetsPerZ_caloJets_10pctPanels()
     printf("ERROR: run jetsPerZ_caloJets_10pctBins.C first (%s)\n", inPath);
     return;
   }
+
+  TH1D *hNZ = (TH1D*) f->Get("nZ");
+  if(hNZ) for(int k = 0; k < NCls; k++) nZ[k] = hNZ->GetBinContent(k+1);
+  else    printf("WARNING: no nZ histogram in %s, using the hard-coded table\n", inPath);
 
   TCanvas *c = new TCanvas("cPanels", "", 1200, 1150);
 

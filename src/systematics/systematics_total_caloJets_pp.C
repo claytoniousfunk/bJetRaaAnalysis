@@ -4,13 +4,13 @@
 // does. Sources, each from its own macro in src/systematics/:
 //   bGS           gluon-splitting share +0.150..+0.200 (nominal +0.175)   systematics_bGS_caloJets_pp.C
 //   c fraction    c-multiplier 0.8..1.2                                   systematics_cMult_caloJets_pp.C
-//   fit low edge  ptRel lower edge 0..0.3 GeV                             systematics_fitRange_caloJets_pp.C
-//   fit high edge ptRel upper edge 4.0..5.0 GeV                           systematics_fitRangeHigh_caloJets_pp.C
+//   fit range     ptRel UPPER edge -/+ 0.5 GeV (lower edge until 2026-10-08)  systematics_fitRange_caloJets_pp.C
 //   JEU           MC jet pT up/down by the JEU uncertainty                systematics_JEUJER_caloJets_pp.C
 //   JER           MC jet pT smeared                                       systematics_JEUJER_caloJets_pp.C
-// Run those first. The lower-edge file also carries old h_sensRel_fitHigh*
-// histograms; the upper edge is taken from its own file only, so it is not
-// counted twice.
+//   tplStat       template MC statistics, toys (2026-10-08)               systematics_tplStat_caloJets_pp.C
+// Run those first. The upper ptRel fit edge is where light+c dies out
+// (lightTailEdge, caloJetBPurityFitCore.h), as in PbPb; it is set by that rule
+// and is not a source.
 //
 // Every input must have the same nominal purity in every bin; the macro checks
 // that and stops if not (it would mean the inputs come from different
@@ -53,21 +53,25 @@ const int NSrc = 6;
 const Source src[NSrc] = {
   {"bPuritySys_bGS_caloJets_pp.root",          "h_sysRel_bGS",          "bGS",          "g#rightarrowb#bar{b} share", "#E69F00", 1},
   {"bPuritySys_cMult_caloJets_pp.root",        "h_sysRel_cMult",        "cMult",        "c fraction",                  "#56B4E9", 2},
-  {"bPuritySys_fitRange_caloJets_pp.root",     "h_sysRel_fitRange",     "fitRangeLow",  "fit range, lower edge",       "#009E73", 1},
-  {"bPuritySys_fitRangeHigh_caloJets_pp.root", "h_sysRel_fitRangeHigh", "fitRangeHigh", "fit range, upper edge",       "#0072B2", 2},
-  {"bPuritySys_JEU_caloJets_pp.root",          "h_sysRel_JEU",          "JEU",          "jet energy scale",            "#D55E00", 1},
-  {"bPuritySys_JER_caloJets_pp.root",          "h_sysRel_JER",          "JER",          "jet energy resolution",       "#CC79A7", 2},
+  {"bPuritySys_fitRange_caloJets_pp.root",     "h_sysRel_fitRange",     "fitRangeHigh", "fit range, upper edge (#pm0.5 GeV)", "#009E73", 1},
+  {"bPuritySys_JEU_caloJets_pp.root",          "h_sysRel_JEU",          "JEU",          "jet energy scale",            "#D55E00", 2},
+  {"bPuritySys_JER_caloJets_pp.root",          "h_sysRel_JER",          "JER",          "jet energy resolution",       "#CC79A7", 1},
+  {"bPuritySys_tplStat_caloJets_pp.root",      "h_sysRel_tplStat",      "tplStat",      "template MC statistics",      "#0072B2", 9},
 };
 
-void systematics_total_caloJets_pp()
+// coll: jet collection (jetCollectionInputs.h; "" = BJET_JETCOLL env or caloJets);
+// input and output names carry collTag() in place of caloJets
+void systematics_total_caloJets_pp(const char *coll = "")
 {
   initPlotStyle();
+  setJetCollection(coll);
   gSystem->mkdir(figDir, kTRUE);
 
   TH1D *rel[NSrc], *nomRef = nullptr;
   for(int s = 0; s < NSrc; s++){
-    TFile *f = TFile::Open(Form("%s/%s", sysDir, src[s].file));
-    if(!f || f->IsZombie()){ printf("ERROR: cannot open %s -- run its macro first\n", src[s].file); return; }
+    TString fn = src[s].file; fn.ReplaceAll("caloJets", collTag()); fn.ReplaceAll(".root", TString(purVar()) + ".root");
+    TFile *f = TFile::Open(Form("%s/%s", sysDir, fn.Data()));
+    if(!f || f->IsZombie()){ printf("ERROR: cannot open %s -- run its macro first\n", fn.Data()); return; }
     TH1D *h = nullptr, *n = nullptr;
     f->GetObject(src[s].hist, h); f->GetObject("h_bPurity_nominal", n);
     if(!h || !n){ printf("ERROR: %s lacks %s or h_bPurity_nominal\n", src[s].file, src[s].hist); return; }
@@ -101,15 +105,15 @@ void systematics_total_caloJets_pp()
     printf("  %7.2f%% %7.2f%%  %.3f\n", 100*t, 100*nomRef->GetBinError(i)/p, p);
   }
 
-  TFile *fo = TFile::Open(Form("%s/bPuritySys_total_caloJets_pp.root", sysDir), "recreate");
+  TFile *fo = TFile::Open(Form("%s/bPuritySys_total_%s_pp%s.root", sysDir, collTag(), purVar()), "recreate");
   nomRef->Write(); tot->Write(); totA->Write(); pSys->Write();
   for(int s = 0; s < NSrc; s++) rel[s]->Write();
   TString srcList; for(int s = 0; s < NSrc; s++) srcList += Form("%s%s", s ? ", " : "", src[s].key);
-  TNamed info("info", Form("pp calo jets b purity. Total = quadrature sum of relative systematics: %s. "
-                            "JEU/JER use AK4PF uncertainty/resolution for calo jets.", srcList.Data()));
+  TNamed info("info", Form("pp %s b purity. Total = quadrature sum of relative systematics: %s. "
+                            "JEU/JER use AK4PF uncertainty/resolution for calo jets.", collLabel(), srcList.Data()));
   info.Write();
   fo->Close();
-  printf("\nwritten %s/bPuritySys_total_caloJets_pp.root\n", sysDir);
+  printf("\nwritten %s/bPuritySys_total_%s_pp.root\n", sysDir, collTag());
 
   const double xLo = tot->GetXaxis()->GetXmin(), xHi = tot->GetXaxis()->GetXmax();
 
@@ -136,8 +140,8 @@ void systematics_total_caloJets_pp()
     ht->Draw("HIST same"); leg->AddEntry(ht, "total (quadrature)", "l");
     leg->Draw();
     TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.038);
-    la.DrawLatex(0.17, 0.875, "pp 5.02 TeV, calo jets: b-jet purity, 2-template #it{p}_{T}^{rel} fit");
-    savePdfTight(c, Form("%s/total_caloJets_pp_breakdown.pdf", figDir));
+    la.DrawLatex(0.17, 0.875, Form("pp 5.02 TeV, %s: b-jet purity, 2-template #it{p}_{T}^{rel} fit", collLabel()));
+    savePdfTight(c, Form("%s/total_%s_pp_breakdown%s.pdf", figDir, collTag(), purVar()));
     delete c;
   }
 
@@ -169,11 +173,11 @@ void systematics_total_caloJets_pp()
     leg->AddEntry(lb, "total systematic", "f");
     leg->Draw();
     TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.040);
-    la.DrawLatex(0.17, 0.87, "pp 5.02 TeV, calo jets");
+    la.DrawLatex(0.17, 0.87, Form("pp 5.02 TeV, %s", collLabel()));
     la.SetTextSize(0.032);
     la.DrawLatex(0.17, 0.82, "2-template #it{p}_{T}^{rel} fit");
-    savePdfTight(c, Form("%s/total_caloJets_pp_bPurity.pdf", figDir));
+    savePdfTight(c, Form("%s/total_%s_pp_bPurity%s.pdf", figDir, collTag(), purVar()));
     delete c;
   }
-  printf("written %s/total_caloJets_pp_breakdown.pdf and total_caloJets_pp_bPurity.pdf\n", figDir);
+  printf("written %s/total_%s_pp_breakdown.pdf and total_%s_pp_bPurity.pdf\n", figDir, collTag(), collTag());
 }

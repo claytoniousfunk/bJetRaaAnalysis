@@ -267,7 +267,14 @@ void plotMuonTriggerEfficiency()
              "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/triggerEfficiency/PbPb_MinBias_Parts1-4_muTrigEff_nominalCentBins_2026-9-21.root",
              "HIMinimumBias0, Parts 1-4", "HLT_HIL3Mu12", 5, "50-80%", true, "0-80%"};
 
-  std::vector<TGraphAsymmErrors*> gHP, gHP80, gMB, gZB, gEG, gZB2, gMB3;
+  // PbPb SingleMuon (2026-10-04 calo scan) through the same histograms. The
+  // sample is muon triggered: with no other muon above 10 GeV in the event the
+  // probe is often the muon that fired, so this efficiency is biased UP relative
+  // to the MinBias measurement; MinBias Parts 1-4 stays the nominal.
+  Sample sm{"PbPb_SingleMuon_2026-10-4",
+            "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/triggerEfficiency/PbPb_SingleMuon_muTrigEff_nominalCentBins_2026-10-4.root",
+            "HISingleMuon", "HLT_HIL3Mu12", 5, "50-80%", true, "0-80%"};
+  std::vector<TGraphAsymmErrors*> gHP, gHP80, gMB, gZB, gEG, gZB2, gMB3, gSM;
   auto rHP   = runSample(hp,   gHP);
   auto rHP80 = runSample(hp80, gHP80);
   auto rMB   = runSample(mb,   gMB);
@@ -275,10 +282,12 @@ void plotMuonTriggerEfficiency()
   auto rEG   = runSample(eg,   gEG);
   auto rZB2  = runSample(zb2,  gZB2);
   auto rMB3  = runSample(mb3,  gMB3);
+  auto rSM   = runSample(sm,   gSM);
 
   writeHeader("PbPb_MinBias", rMB, true);
   writeHeader("PbPb_HardProbes", rHP, true);
   writeHeader("pp_HighEGJet_Jet60", rEG, false);
   writeHeader("pp_ZeroBias_2026-9-23", rZB2, false);
   writeHeader("PbPb_MinBias_Parts1-4", rMB3, true);
+  writeHeader("PbPb_SingleMuon_2026-10-4", rSM, true);
 }

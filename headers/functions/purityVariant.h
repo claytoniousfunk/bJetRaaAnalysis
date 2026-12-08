@@ -1,4 +1,5 @@
 #pragma once
+#include "TSystem.h"
 #include <cstdlib>
 #include <cstdio>
 #include "TString.h"
@@ -84,7 +85,7 @@ inline const char* mu5Var(){ return mu5On() ? "_mu5" : ""; }
 inline int bNIterVariant(){
   static int v = -1;
   if(v < 0){ const char *e = std::getenv("BJET_NITER"); v = !e ? 0 : TString(e) == "bias" ? 1 : TString(e) == "ref" ? 2 : TString(e) == "opt" ? 3 : TString(e) == "bias5" ? 4 : 0;
-             if(v) printf("b-jet N VARIANT %s: outputs suffixed %s\n", e, v == 1 ? "_nIterBias (pp 6, PbPb 10/8/6/6)" : v == 3 ? "_nIterOpt (pp 2, PbPb 3/3/2/1)" : v == 4 ? "_nIterBias5 (pp 2, PbPb 6/3/2/1)" : "_nIterRef (nominal N)"); }
+             if(v) printf("b-jet N VARIANT %s: outputs suffixed %s\n", e, v == 1 ? "_nIterBias (pp 6, PbPb 10/8/6/6)" : v == 3 ? "_nIterOpt (pp 2, PbPb 2/2/2/1 at 80-300 GeV, 3/3/2/1 at 80-200)" : v == 4 ? "_nIterBias5 (pp 2, PbPb 6/3/2/1)" : "_nIterRef (nominal N)"); }
   return v;
 }
 // BJET_NITER=opt (2026-11-16): the MSE 5%-plateau N re-derived with the CURRENT inputs (2D-fit purity errors),
@@ -119,9 +120,78 @@ inline bool recoFloorSourceOn(){
              if(v) printf("RECO-FLOOR SOURCE ON (BJET_SYS_RECOFLOOR=1): floor 60 -> 70 GeV variation computed and written\n"); }
   return v == 1;
 }
+// Inclusive stitch-window source (stitchWindow: MinBias normalization window +10 GeV and widened,
+// Jet100 edge +20 GeV): NOT COMPUTED since 2026-12-07 (user: "remove stitchWindow and recoFloor from the
+// inclusive jets per Z sources"; it was never in the totals, dropped by the _noStitch pass).
+// BJET_SYS_STITCHWIN=1 computes and writes it again (inclusiveJetsPerZSys_PF.C, incl_ copy in
+// bJetsPerZSys_PF_PbPb.C).
+inline bool stitchWindowSourceOn(){
+  static int v = -1;
+  if(v < 0){ const char *e = std::getenv("BJET_SYS_STITCHWIN"); v = (e && TString(e) == "1") ? 1 : 0;
+             if(v) printf("STITCH-WINDOW SOURCE ON (BJET_SYS_STITCHWIN=1)\n"); }
+  return v == 1;
+}
+// Inclusive stitch-normalization statistics (stitchNormStat): NOT COMPUTED since 2026-12-07 (user:
+// "remove stitchNormStat"; never in the totals, dropped by the _noStitch pass). BJET_SYS_STITCHNORMSTAT=1
+// computes and writes it again (inclusiveJetsPerZSys_PF.C, incl_ copy in bJetsPerZSys_PF_PbPb.C).
+inline bool stitchNormStatSourceOn(){
+  static int v = -1;
+  if(v < 0){ const char *e = std::getenv("BJET_SYS_STITCHNORMSTAT"); v = (e && TString(e) == "1") ? 1 : 0;
+             if(v) printf("STITCH-NORM-STAT SOURCE ON (BJET_SYS_STITCHNORMSTAT=1)\n"); }
+  return v == 1;
+}
+// JES (JEU) between pp and PbPb: UNCORRELATED since 2026-12-03 (user, after discussion with Olga). On
+// R_Z = PbPb / pp the two systems' JES shifts add in quadrature; in the double ratio R_Z(b) / R_Z(incl)
+// b and inclusive stay correlated WITHIN each system (PbPb(b)/PbPb(incl) and pp(b)/pp(incl) formed per
+// variation) and the two systems' ratios add in quadrature. The file names keep "_JEUppCorr" (legacy
+// label, so every downstream name resolves). BJET_JEU_PPCORR=1 = the old pp-PbPb correlated JES, every
+// output then suffixed _jeuPPCorr.
+inline bool jeuPPCorrOldOn(){
+  static int v = -1;
+  if(v < 0){ const char *e = std::getenv("BJET_JEU_PPCORR"); v = (e && TString(e) == "1") ? 1 : 0;
+             printf("JES pp-PbPb: %s\n", v ? "CORRELATED (BJET_JEU_PPCORR=1, the treatment before 2026-12-03), outputs _jeuPPCorr"
+                                          : "UNCORRELATED (nominal since 2026-12-03); b / incl correlated within each system"); }
+  return v == 1;
+}
+inline const char* jeuPPCorrTag(){ return jeuPPCorrOldOn() ? "_jeuPPCorr" : ""; }
 // the closure sigma* is used unless a variant asks for the b + c sigma
 inline bool useClosureLightSigma(){ return !bcSigmaVariantOn() && !purityVariantOn(); }
 inline const char* purVarBase(){ return csvV2Var()[0] ? csvV2Var() : purityVariantOn() ? "_gsAbs0p175fit5" : bcSigmaVariantOn() ? "_bcSigma" : (lightSigStarOn() ? "_lightSigStar" : ""); }
-inline const char* purVar(){ static TString s; s = TString(purVarBase()) + mu5Var() + lowFloorVar() + nIterVar(); return s.Data(); }
+// REPORTED b-JET RANGE (2026-12-04, user: "lets stay out to 300 and make that nominal"): on the 7-bin axis the b-jet
+// results are reported at 80-300 GeV, 200-300 GeV a real unfolded bin; the unfolding overflow is [300, 500]
+// (bOfLo in bJetUnfoldExt.h) and the 300-500 GeV reco purity buffer is the 200-300 GeV fit. BJET_REPORT_HI=200 = the
+// 80-200 GeV range with the [200, 500] overflow (nominal 2026-10-09 to 12-03), every purity / pp-chain file suffixed
+// "_to200". The 4-bin axis always reports 80-200 GeV.
+inline double bReportHi(){
+#ifdef BJET_PT_7BINS
+  static int v = -1;
+  if(v < 0){ const char *e = std::getenv("BJET_REPORT_HI"); v = (e && TString(e) == "200") ? 200 : 300;
+             if(v == 200) printf("REPORTED RANGE 80-200 GeV (BJET_REPORT_HI=200): overflow [200, 500], outputs suffixed _to200\n"); }
+  return v;
+#else
+  return 200.;
+#endif
+}
+inline const char* reportHiVar(){
+#ifdef BJET_PT_7BINS
+  return bReportHi() < 250. ? "_to200" : "";
+#else
+  return "";
+#endif
+}
+inline const char* purVar(){ static TString s; s = TString(purVarBase()) + mu5Var() + lowFloorVar() + reportHiVar() + nIterVar(); return s.Data(); }
 // suffix of the pp b-spectrum / purity inputs: only the variants that change the pp fits
-inline const char* ppPurVar(){ static TString s; s = TString(csvV2Var()[0] ? csvV2Var() : purityVariantOn() ? "_gsAbs0p175fit5" : "") + mu5Var() + lowFloorVar() + nIterVar(); return s.Data(); }
+inline const char* ppPurVar(){ static TString s; s = TString(csvV2Var()[0] ? csvV2Var() : purityVariantOn() ? "_gsAbs0p175fit5" : "") + mu5Var() + lowFloorVar() + reportHiVar() + nIterVar(); return s.Data(); }
+
+// PFJets PbPb muon-tagged b response. NOMINAL since 2026-12-07 (user: "make it nominal"): the ANALYSIS-muon-tag
+// PYTHIA+HYDJET DiJet response (2026-11-12 scan, slices summed to the four classes), written by
+// src/calculateBJetsPerZ/makePbPbBResponse_anaMuTag_PF.C. BJET_PBPB_RESP=feb = the February 2026 response (jet-tree muon
+// tag, the nominal before; returns nullptr, so the callers keep their own path), anaComb = DiJet + MuJet + BJet combined
+// (study; needs BJET_NITER_PBPB=3,3,2,1), anaDiJet = the default.
+inline const char* pbpbRespVariant(){
+  static TString p; const char *e = getenv("BJET_PBPB_RESP"); const TString v = (e && *e) ? e : "anaDiJet";
+  if(v == "feb") return nullptr;
+  if(v != "anaDiJet" && v != "anaComb"){ printf("ERROR: BJET_PBPB_RESP=%s (anaDiJet | anaComb | feb)\n", e); gSystem->Exit(1); }
+  p = TString("/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/BJetPerZ_PFJets/responses/PbPb_bResponse_anaMuTag_") + (v == "anaDiJet" ? "DiJet" : "combined") + ".root";
+  return p.Data();
+}

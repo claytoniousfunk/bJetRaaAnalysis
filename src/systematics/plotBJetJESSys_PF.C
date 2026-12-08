@@ -39,7 +39,7 @@
 #include "../../headers/functions/jeuShift.h"
 
 namespace bjes {
-const double xLo = 80., xHi = 200.;
+const double xLo = 80., xHi = 300.;   // 300 since 2026-12-04 (user: b-jet results reported at 80-300 GeV); 200 before
 const char *hexUp = "#D55E00", *hexDn = "#0072B2";
 double maxDiff = 0.;   // assigned vs max(|up|, |down|)
 

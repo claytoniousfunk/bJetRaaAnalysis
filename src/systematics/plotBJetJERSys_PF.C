@@ -1,6 +1,8 @@
 // Extraction of the b-jet JET ENERGY RESOLUTION systematic, from the variation to every assigned value (2026-11-17,
 // user: figures that justify every systematic value, one source at a time; JER after JES).
 //
+// SCHEME since 2026-11-19: nominal UNSMEARED, variation x1.15 of the simulation (jerSmear.h); the text below
+// describes the 2026-11-05 to 11-19 scheme (BJET_JER_SCHEME=hin18014). The figure labels follow jerSmear.h.
 // How the source is made (jerSmear.h; bJetsPerZSys_PF_PbPb.C and unfoldBJetSpectrum_caloJets_pp.C, PFJets):
 //   the b response is NOMINALLY smeared to a 10% worse resolution than the simulation (CMS-HIN-18-014), and the
 //   variation smears it by a further 10% (1.21 x the simulation): each generator-level column gets an extra Gaussian
@@ -13,8 +15,8 @@
 //
 // Figure 1 (resolution): sigma(pT^reco / pT^gen) of the b response per gen-pT column, simulation, nominal (x 1.10),
 //   variation (x 1.21), pp and the four classes.
-// Figure 2 (per system, common y): unfolded b jets per Z, var / nom - 1 measured on the simulation (assigned, band) and
-//   on the data (comparison); the inclusive shift; b / inclusive (assigned band).
+// Figure 2 (2026-12-07, as the JES figure): JER of the b jets per Z, R_Z(b) and the double ratio, bin by bin (line) and
+//   as assigned after the smoothing over pT (gray band, _smoothSys file).
 // Figure 3 (ratios, common y): R_Z(b), R_Z(b) / R_Z(incl), R_CP^Z(b), R_CP^Z(b) / R_CP^Z(incl), with the band.
 // The macro checks that every band equals |the line it is drawn with| and prints the largest difference.
 //
@@ -30,14 +32,16 @@
 #include "TLegend.h"
 #include "TLatex.h"
 #include "TLine.h"
+#include "TBox.h"
 #include "TSystem.h"
 #include "TVirtualPad.h"
 #include <vector>
 #include "../../headers/plotting/plotStyle.h"
 #include "../../headers/plotting/gridPads.h"
+#include "../../headers/functions/jerSmear.h"   // labels follow the current scheme (2026-11-19)
 
 namespace bjer {
-const double xLo = 80., xHi = 200.;
+const double xLo = 80., xHi = 300.;   // 300 since 2026-12-04 (user: b-jet results reported at 80-300 GeV); 200 before
 const char *hexJMC = "#D55E00", *hexJData = "#0072B2";
 TFile *fNomFile = nullptr;   // the results file, for the populated bins of each quantity
 double maxDiff = 0.; int nFlat = 0, nBin = 0;   // bands flattened to their mean / kept bin by bin
@@ -135,7 +139,7 @@ void plotBJetJERSys_PF(TString bTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D7bins_nIte
     g.at(0, 0)->cd();
     { const double top = g.frameTop(0) - (14. + 1.6*pxText)/padHpx(), rowH = 1.4*pxLeg/padHpx();
       TLegend *lg = makeLegend(g.frameLeft(0) + 20./padWpx(), top - 3*rowH, 0.98, top); lg->SetTextFont(43); lg->SetTextSize(pxLeg);
-      const char *lab[3] = {"simulation", "nominal (#times 1.10)", "variation (#times 1.21)"};
+      TString lab[3] = {"simulation", jerSmear::nomScale() == 1. ? TString("nominal") : TString(Form("nominal (#times %.2f)", jerSmear::nomScale())), Form("variation (#times %.2f)", jerSmear::nomScale()*jerSmear::varScale())};
       for(int k = 0; k < 3; k++){ TH1D *p = new TH1D(Form("lgR%d", k), "", 1, 0, 1); styleLine(p, hexR[k], 4); p->SetLineStyle(styR[k]); lg->AddEntry(p, lab[k], "l"); }
       lg->Draw(); }
     g.titles(cv, "generator-level #it{p}_{T}^{jet} (GeV)", "#sigma(#it{p}_{T}^{reco} / #it{p}_{T}^{gen})", 0.05, 0.022, 0.025);
@@ -143,36 +147,55 @@ void plotBJetJERSys_PF(TString bTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D7bins_nIte
     savePdfTight(cv, dirOut + "bJetJERSys_resolution_PF" + outSfx + ".pdf");
   }
 
-  // ---- figure 2: per system
+  // ---- figure 2 ("perSystem", name kept for the copy scripts): as the JES figure of plotJESShapeMethods_PF.C
+  // (2026-12-07 user): b jets per Z, R_Z(b), double ratio, bin by bin (line) and as assigned (gray band, _smoothSys)
   {
-    const int NR = 3;
-    const char *rowLab[NR] = {"unfolded #it{b} jets", "unfolded inclusive", "#it{b} / inclusive"};
-    TCanvas *cv = new TCanvas("cvJERsys", "", 2200, 1350); setTextScale(cv);
-    GridPads g = makeGridPads(cv, 5, NR, 0.095, 0.012, 0.09, 0.055);
-    std::vector<TH1D*> all; for(int s = 0; s < 5; s++){ all.push_back(bMC[s]); all.push_back(bDat[s]); all.push_back(inc[s]); all.push_back(fr[s]); }
-    const double y = yRange(all);
-    for(int r = 0; r < NR; r++) for(int s = 0; s < 5; s++){
+    TFile *fSm = TFile::Open(Form("%s/rootFiles/systematics/bJetsPerZSys_PF_MBcaloMatched_JEUppCorr%s_smoothSys.root", repo, bTag.Data()));
+    if(!fSm || fSm->IsZombie()){ printf("ERROR: smoothed-systematics file missing\n"); return; }
+    auto toPct = [&](TH1D *h, const TString &n) -> TH1D* { TH1D *o = (TH1D*) h->Clone(n); o->SetDirectory(nullptr);
+      for(int j = 0; j <= o->GetNbinsX() + 1; j++){ o->SetBinContent(j, 100.*fabs(h->GetBinContent(j))); o->SetBinError(j, 0.); } o->GetXaxis()->SetRangeUser(xLo + 1e-3, xHi - 1e-3); return o; };
+    auto inRep = [&](TH1D *h, int j){ return h->GetBinLowEdge(j) >= xLo - 1e-6 && h->GetBinLowEdge(j) < xHi - 1e-6; };
+    TCanvas *cv = new TCanvas("cvJERsys", "", 2200, 1500);
+    GridPads g = makeGridPads(cv, 5, 3, 0.07, 0.012, 0.075, 0.05);
+    const char *rowLab3[3] = {"JER on #it{b} jets per #it{N}_{Z} (%)", "JER on #it{R}_{Z}(#it{b}) (%)", "JER on #it{R}_{Z}(#it{b}) / #it{R}_{Z}(incl) (%)"};
+    printf("\nJER (%%), bin by bin / assigned, at 85 / 105 / 175 / 250 GeV\n");
+    TH1D *H[3][5] = {{nullptr}}, *A[3][5] = {{nullptr}}; double yMax = 0.;
+    for(int r = 0; r < 3; r++) for(int s = 0; s < 5; s++){
+      if(r > 0 && s == 0) continue;
+      const TString q = r == 0 ? Form("b_%s", sys[s]) : r == 1 ? Form("b_PbPbOverPP_%s", sys[s]) : Form("bOverIncl_PbPbOverPP_%s", sys[s]);
+      TH1D *raw = get(fB, "h_sysRel_JER_" + q), *sm = get(fSm, "h_sysRel_JER_" + q); if(!raw || !sm) return;
+      H[r][s] = toPct(raw, Form("hf_%d_%d", r, s)); A[r][s] = toPct(sm, Form("ha_%d_%d", r, s));
+      for(TH1D *h : {H[r][s], A[r][s]}) for(int j = 1; j <= h->GetNbinsX(); j++) if(inRep(h, j)) yMax = std::max(yMax, h->GetBinContent(j));
+      printf("  %-7s row %d", name[s], r);
+      for(double x : {85., 105., 175., 250.}) printf("  %5.1f / %5.1f", H[r][s]->GetBinContent(H[r][s]->FindBin(x)), A[r][s]->GetBinContent(A[r][s]->FindBin(x)));
+      printf("\n");
+    }
+    yMax = 5.*ceil(1.35*yMax/5.);
+    const double k = cv->GetWw()/1800.; pxText = 34.*k; pxLeg = 30.*k;
+    const int colBand = TColor::GetColor("#808080"); const double aBand = 0.35;
+    for(int r = 0; r < 3; r++) for(int s = 0; s < 5; s++){
       g.at(s, r)->cd();
-      TH1F *f = gPad->DrawFrame(xLo, -y, xHi, y); g.styleFrame(f, s, r, 0.075);
-      if(r != NR - 1) f->GetXaxis()->SetLabelSize(0.);
-      sameLabels(f, 30.*cv->GetWw()/1800.);
-      if(r == 0) panel(bMC[s], aB[s], bDat[s]);
-      if(r == 1) panel(inc[s], nullptr);
-      if(r == 2) panel(fr[s], aF[s]);
+      TH1F *fr = gPad->DrawFrame(xLo, 0., xHi, yMax); g.styleFrame(fr, s, r, 0.075);
+      fr->GetXaxis()->SetLabelSize(r == 2 ? 0.075*g.padW(0)/g.padW(s) : 0.);
+      if(r < 2 && s == 0) fr->GetYaxis()->ChangeLabel(1, -1, 0.);   // the "0" against the row below
+      if(r > 0 && s == 0){ ptext(0.5*(g.frameLeft(0) + 1.), 0.5*(g.frameTop(r) + g.frameBottom(r)), "reference", pxText, 43, 22, kGray + 2); gPad->RedrawAxis(); continue; }
+      for(int j = 1; j <= A[r][s]->GetNbinsX(); j++){ if(!inRep(A[r][s], j)) continue;
+        TBox *bx = new TBox(A[r][s]->GetBinLowEdge(j), 0., A[r][s]->GetXaxis()->GetBinUpEdge(j), A[r][s]->GetBinContent(j)); bx->SetFillColorAlpha(colBand, aBand); bx->SetLineWidth(0); bx->Draw(); }
+      styleLine(H[r][s], "#000000", 5); H[r][s]->Draw("HIST SAME");
       gPad->RedrawAxis();
       if(r == 0) panelLabel(g, s, r, name[s]);
+      if(r == 1) panelLabel(g, s, r, Form("%s / pp", name[s]));
     }
-    for(int r = 0; r < NR; r++) rowLabel(cv, g, r, rowLab[r], 0.042);
-    g.at(0, 1)->cd();   // legend in the pp inclusive panel: no band, values a few % below zero
-    { const double top = g.frameTop(1) - 14./padHpx(), rowH = 1.4*pxLeg/padHpx();
-      TLegend *lg = makeLegend(g.frameLeft(0) + 20./padWpx(), top - 3*rowH, 0.98, top); lg->SetTextFont(43); lg->SetTextSize(pxLeg);
-      TH1D *a = new TH1D("lgA", "", 1, 0, 1), *b = new TH1D("lgB", "", 1, 0, 1), *c = new TH1D("lgC", "", 1, 0, 1);
-      styleLine(a, hexJMC, 5); styleLine(b, hexJData, 4); b->SetLineStyle(2); c->SetFillColorAlpha(kGray + 1, 0.35); c->SetLineWidth(0);
-      lg->AddEntry(a, "on simulation", "l"); lg->AddEntry(b, "on data", "l"); lg->AddEntry(c, "assigned", "f"); lg->Draw(); }
-    g.titles(cv, "#it{p}_{T}^{jet} (GeV)", "", 0.036, 0.012, 0.018);
-    cv->cd(); TLatex t; t.SetNDC(); t.SetTextFont(42); t.SetTextSize(0.027); t.SetTextAngle(90); t.SetTextAlign(21);
-    t.DrawLatex(0.012, g.bm + 0.5*(1. - g.bm - g.tm), "varied / nominal #minus 1 (%)");
-    g.cmsLabel(cv, "Internal", "jet energy resolution, #it{b} jets,   anti-#it{k}_{T} #it{R} = 0.4 PF jets,  #sqrt{#it{s}_{NN}} = 5.02 TeV", 0.95);
+    g.at(0, 0)->cd();
+    { const double top = g.frameTop(0) - (14. + 1.6*pxText)/padHpx(), rowH = 1.4*pxLeg/padHpx();
+      TLegend *lg = makeLegend(g.frameLeft(0) + 20./padWpx(), top - 2*rowH, 0.98, top); lg->SetTextFont(43); lg->SetTextSize(0.9*pxLeg); lg->SetMargin(0.16);
+      TH1D *a = new TH1D("lgA", "", 1, 0, 1); styleLine(a, "#000000", 5);
+      TBox *bk = new TBox(0, 0, 1, 1); bk->SetFillColorAlpha(colBand, aBand); bk->SetLineWidth(0);
+      lg->AddEntry(a, "bin by bin", "l"); lg->AddEntry(bk, "assigned uncertainty", "f"); lg->Draw(); }
+    cv->cd(); TLatex t; t.SetNDC(); t.SetTextFont(42); t.SetTextSize(0.026); t.SetTextAngle(90); t.SetTextAlign(21);
+    const double ih = (1. - g.bm - g.tm)/3.; for(int r = 0; r < 3; r++) t.DrawLatex(0.022, 1. - g.tm - (r + 0.5)*ih, rowLab3[r]);
+    g.titles(cv, "#it{p}_{T}^{jet} (GeV)", "", 0.032, 0.012, 0.016);
+    g.cmsLabel(cv, "Internal", "jet energy resolution of the #it{b} jets,   #sqrt{#it{s}_{NN}} = 5.02 TeV", 0.95);
     savePdfTight(cv, dirOut + "bJetJERSys_perSystem_PF" + outSfx + ".pdf");
   }
 

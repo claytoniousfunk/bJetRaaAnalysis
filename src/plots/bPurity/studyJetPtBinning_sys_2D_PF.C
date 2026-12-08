@@ -55,17 +55,30 @@ std::vector<double> parse(const TString &str){
 // window then takes the JEU / JER of the jesWin window that contains it (evaluated there: nominal and shifted fits of
 // the merged window), instead of its own; the other sources stay per window. "" = every source per window.
 // e.g. ("80,100,120,150,200", "80,90,100,110,120,135,150,200", "_mergedJESJER", "80,100,120,150,200")
-void studyJetPtBinning_sys_2D_PF(TString binsA = "80,100,120,150,200", TString binsB = "80,90,100,110,120,135,150,200", TString outTag = "", TString jesWin = "", TString writeTag = ""){
+void studyJetPtBinning_sys_2D_PF(TString binsA = "80,100,120,150,200", TString binsB = "80,90,100,110,120,135,150,200", TString outTag = "", TString jesWin = "", TString writeTag = "", double gsNom = 1.175, double gsAbs = -1.){
+  // gsNom (2026-11-17, user: "results if we use the natural g->bb share"): nominal g->bb multiplier of the b template
+  // (natural x gsNom); bGS varied at gsNom x (1 -+ 0.2) (= 0.94 / 1.41 at the default). With gsNom != 1.175 the copied buffer
+  // bins of the written purity files are rescaled by P(gsNom) / P(1.175) of the adjacent window (first / last of binning B).
+  // gsAbs >= 0 (2026-11-17, user: "and what about the absolute shift"): ABSOLUTE share natural + gsAbs instead (gsNom ignored),
+  // bGS at gsAbs -+ 0.025 (the 2026-11-02 to 11-09 convention, natural + 0.15 / 0.20 around + 0.175).
+  using namespace jps;
+  const bool absMode = gsAbs >= 0.;
+  auto setNom = [&](){ if(absMode){ gsMult = 0.; gsShift = gsAbs; } else gsMult = gsNom; };
+  auto setRef = [&](){ gsMult = 1.175; };
+  auto setVar = [&](int k){ if(absMode){ gsMult = 0.; gsShift = gsAbs + (k == 0 ? -0.025 : 0.025); } else gsMult = (k == 0 ? 0.8 : 1.2)*gsNom; };
+  const bool isRef = !absMode && fabs(gsNom - 1.175) < 1e-9;
   // writeTag (2026-11-16, user: "run the b-jet chain in the 7 bins as a variant"): also write the chain's purity files for
   // binning B, rootFiles/systematics/bPuritySys_total_PFJets_pp_csvV2<writeTag>.root and bPuritySys_PFJets_PbPb_csvV2<writeTag>.root,
   // in the layout of systematics_CSVv2_2D_PF.C on the axis 50 60 70 | binsB | 300 500 (binsB must span 80-200 or 80-300;
   // every bin outside binsB is copied from the nominal _csvV2_2D files, which have the same edges there). Read by the
   // chain with BJET_PURITY_VARIANT=csvV2_<writeTag without the leading underscore>, e.g. "_2D7bins" <-> csvV2__2D7bins.
-  using namespace jps;
   RooMsgService::instance().setGlobalKillBelow(RooFit::ERROR);
   setvbuf(stdout, nullptr, _IOLBF, 0);
   if(!setCats("4cat")) return;
-  nFit = nPR; gsMult = 1.175;
+  nFit = nPR; setNom();
+  if(absMode) printf("b template g->bb share: natural + %.3f (bGS at + %.3f, + %.3f)\n", gsAbs, gsAbs - 0.025, gsAbs + 0.025);
+  else printf("b template g->bb share: natural x %.3f (bGS at x %.3f, x %.3f)\n", gsNom, 0.8*gsNom, 1.2*gsNom);
+  double rEdge[NSYS][2]; for(int s = 0; s < NSYS; s++) rEdge[s][0] = rEdge[s][1] = 1.;
   setJetCollection("PFJets"); initPlotStyle();
   fDpp = TFile::Open(Form("%s/%s", repo, dataName)); fMpp = TFile::Open(Form("%s/%s", repo, mcName)); fDAA = TFile::Open(Form("%s/%s", repo, dataPbPb));
   for(int s = 0; s < NS; s++) fS[s] = TFile::Open(Form("%s/%s", repo, Form(phFmt, sName[s])));
@@ -87,13 +100,14 @@ void studyJetPtBinning_sys_2D_PF(TString binsA = "80,100,120,150,200", TString b
       printf("  window    P +- stat (rel %%)        "); for(int q = 0; q < NQ; q++) printf(" %10s", qKey[q]); printf("   total%s\n", b == 0 ? "   chain file total" : "");
       for(int w = 0; w < nw; w++){
         const double lo = edges[b][w], hi = edges[b][w+1];
-        gsMult = 1.175; fakeSubPerEvt = true;
+        setNom(); fakeSubPerEvt = true;
         Win X; if(!buildE(s, lo, hi, X)) return;
         const Pc n = pcorr(X);
+        if(b == 1 && !isRef && (w == 0 || w == nw - 1)){ setRef(); Win Y; if(!buildE(s, lo, hi, Y)) return; const double p0 = pcorr(Y).p; setNom(); rEdge[s][w == 0 ? 0 : 1] = p0 > 0. ? n.p/p0 : 1.; printf("  buffer rescale %s %s: P(variant) / P(x1.175) = %.4f\n", sysName[s], w == 0 ? "below" : "above", rEdge[s][w == 0 ? 0 : 1]); }
         auto dev = [&](double v){ return fabs(v/n.p - 1.); };
         double S[NQ] = {};
-        { int k = 0; for(double gm : {0.94, 1.41}){ gsMult = gm; Win Y; if(!buildE(s, lo, hi, Y)) return; const double p = pcorr(Y).p; S[0] = TMath::Max(S[0], dev(p)); if(b == 1) sgn[s][k].push_back(p/n.p - 1.); k++; } }
-        gsMult = 1.175;
+        { int k = 0; for(int kv = 0; kv < 2; kv++){ setVar(kv); Win Y; if(!buildE(s, lo, hi, Y)) return; const double p = pcorr(Y).p; S[0] = TMath::Max(S[0], dev(p)); if(b == 1) sgn[s][k].push_back(p/n.p - 1.); k++; } }
+        setNom();
         { int k = 2; for(double m : {0.8, 0.9, 1.1, 1.2}){ Win Y = X; scaleFl(Y, 1, m); const double p = pcorr(Y).p; S[1] = TMath::Max(S[1], dev(p)); if(b == 1) sgn[s][k].push_back(p/n.p - 1.); k++; } }
         int jw = -1; if(b == 1) for(size_t k = 0; k + 1 < jesE.size(); k++) if(0.5*(lo + hi) > jesE[k] && 0.5*(lo + hi) < jesE[k+1]) jw = (int) k;
         if(jw >= 0){   // JEU, JER of the merged window that contains this one
@@ -162,7 +176,7 @@ void studyJetPtBinning_sys_2D_PF(TString binsA = "80,100,120,150,200", TString b
         } else {   // buffer bins: the nominal 2D files (same edges there)
           const int j = oP->FindBin(c);
           if(fabs(oP->GetBinLowEdge(j) - p->GetBinLowEdge(i)) > 1e-6 || fabs(oP->GetBinLowEdge(j + 1) - p->GetBinLowEdge(i + 1)) > 1e-6){ printf("ERROR: buffer bin %g-%g is not a bin of the nominal file\n", p->GetBinLowEdge(i), p->GetBinLowEdge(i + 1)); return; }
-          p->SetBinContent(i, oP->GetBinContent(j)); p->SetBinError(i, oP->GetBinError(j)); tot->SetBinContent(i, oT->GetBinContent(j)); unc->SetBinContent(i, oU->GetBinContent(j));
+          const double rb = rEdge[s][c < edges[1].front() ? 0 : 1]; p->SetBinContent(i, rb*oP->GetBinContent(j)); p->SetBinError(i, rb*oP->GetBinError(j)); tot->SetBinContent(i, oT->GetBinContent(j)); unc->SetBinContent(i, oU->GetBinContent(j));
           for(int q = 0; q < 7; q++) if(oS[q]) src[q]->SetBinContent(i, oS[q]->GetBinContent(j));
           for(int k = 0; k < 6; k++) if(oV[k]) vr[k]->SetBinContent(i, oV[k]->GetBinContent(j));
         }

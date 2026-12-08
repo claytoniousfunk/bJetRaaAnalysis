@@ -27,10 +27,12 @@
 // random pairings). It misses charge-correlated opposite-sign background (b bbar
 // -> mu+ mu-), which is what the sideband variation below is there to bound.
 //
-// SYSTEMATIC. Largest shift of two variations:
+// SYSTEMATIC. The shift of one variation:
 //   sideband   opposite-sign sidebands, scaled to the window width, assuming a
 //              flat background:  id/all 61-71 and 111-121,  trk 51-61 and 121-131
-//   none       no subtraction at all
+// The no-subtraction result is printed for comparison but, since 2026-10-04,
+// no longer enters the systematic: in central PbPb the failing probes are more
+// than half combinatorial and it only measured that background.
 // The sideband variation also removes the Z's radiative tail and Drell-Yan as
 // "background" although they are real muons, so it overstates the background
 // and the systematic is conservative.
@@ -127,6 +129,7 @@ struct Pair { float mass, pt, aeta; bool os, sta, trk, tight; float minDR; };
 struct Eff {
   double e = 0, lo = 0, hi = 0, syst = 0;   // central, stat down/up, systematic
   double nPassWin = 0, nFailWin = 0;        // raw OS window counts
+  double statSub = 0;                       // stat. error with the same-sign subtraction propagated (2026-10-21; printed only)
   bool ok = false;
 };
 
@@ -167,11 +170,19 @@ Eff measure(const std::vector<Pair> &P, int s, double ptLo, double ptHi, double 
   sf = std::max(sf, 0.);
   if(sp <= 0) return r;
   r.e = sp / (sp + sf);
+  {  // Poisson on OS and SS window counts: var(signal) = OS + SS = 2 OS - signal
+    const double vP = std::max(2.*wp - sp, 0.), vF = std::max(2.*wf - sf, 0.);
+    r.statSub = std::sqrt(sf*sf*vP + sp*sp*vF) / std::pow(sp + sf, 2);
+  }
   const int N = (int)(wp + wf), K = (int)wp;
   const double eRaw = (double)K / N;
   r.lo = eRaw - TEfficiency::ClopperPearson(N, K, 0.682689, false);
   r.hi = TEfficiency::ClopperPearson(N, K, 0.682689, true) - eRaw;
-  for(int v : {kBkgSideband, kBkgNone}){
+  // Systematic: the sideband variation only. The no-subtraction variation is
+  // still printed in the method table, but in central PbPb the failing-probe
+  // sample is more than half combinatorial (no tag isolation), so counting it
+  // as a variation is a demonstration of the background, not an uncertainty.
+  for(int v : {kBkgSideband}){
     double a, b, c, d;
     count(P, s, v, ptLo, ptHi, etaLo, etaHi, a, b, c, d);
     b = std::max(b, 0.);
@@ -370,6 +381,9 @@ void muonTagAndProbeEfficiency(TString dataFile = "pp_HighEGJet_tnp.root", TStri
              Ept[s][b].nPassWin + Ept[s][b].nFailWin);
     printf("\n");
   }
+  printf("  vs probe p_T, \"all\" step: stat. with the same-sign subtraction propagated, and the sideband syst.\n");
+  for(size_t b = 0; b + 1 < ptEdges.size(); b++)
+    printf("    %3.0f-%-4.0f   %.3f  statSub %.3f  syst %.3f\n", ptEdges[b], ptEdges[b + 1], Ept[kAll][b].e, Ept[kAll][b].statSub, Ept[kAll][b].syst);
   printf("  vs probe |eta| (p_T > %.0f):\n", probePtMin);
   for(size_t b = 0; b + 1 < etaEdges.size(); b++){
     printf("    %.1f-%-4.1f    ", etaEdges[b], etaEdges[b + 1]);
@@ -405,23 +419,23 @@ void muonTagAndProbeEfficiency(TString dataFile = "pp_HighEGJet_tnp.root", TStri
     TLine *ref = new TLine(edges.front(), refEff, edges.back(), refEff);
     ref->SetLineStyle(7); ref->SetLineWidth(2); ref->SetLineColor(kGray + 1);
     if(refEff > 0) ref->Draw();
-    TLegend *leg = makeLegend(0.44, 0.15, 0.95, 0.42, 0.032);
+    TLegend *leg = makeLegend(0.44, 0.15, 0.95, 0.34, 0.032);
     leg->SetHeader(Form("Z #rightarrow #mu#mu tag & probe, %s", sample.Data()), "L");
-    for(int s = 0; s < nStep; s++){
-      TGraphAsymmErrors *g = makeGraph(E[s], edges, (s - 1)*off, true);
+    // Figure: the "all" step only (any muon object -> tight ID), which is the
+    // efficiency the analysis uses; the trk and id steps stay in the printout.
+    const bool drawAllSteps = false;
+    for(int s = drawAllSteps ? 0 : nStep - 1; s < nStep; s++){
+      TGraphAsymmErrors *g = makeGraph(E[s], edges, drawAllSteps ? (s - 1)*off : 0., true);
       g->SetLineColor(TColor::GetColor(hex[s])); g->SetMarkerColor(TColor::GetColor(hex[s]));
       g->SetMarkerStyle(mk[s]); g->SetMarkerSize(ms[s]); g->SetLineWidth(2);
       g->Draw("pz same");
       leg->AddEntry(g, stepLabel[s], "lp");
     }
     if(refEff > 0)
-      leg->AddEntry(ref, isPbPb ? "PYTHIA+HYDJET tight | gen (analysis value)"
-                                : "PYTHIA tight | gen (analysis value)", "l");
+      leg->AddEntry(ref, isPbPb ? "PYTHIA+HYDJET tight | gen" : "PYTHIA tight | gen", "l");
     leg->Draw();
     TLatex tx; tx.SetNDC(); tx.SetTextFont(42); tx.SetTextSize(0.034);
     tx.DrawLatex(0.14, 0.945, Form("muon efficiency, %s", sel));
-    tx.SetTextSize(0.028);
-    tx.DrawLatex(0.17, 0.86, "errors: stat (Clopper-Pearson) #oplus background syst");
     savePdfTight(c, Form("%s/muonTnP_eff_%s%s.pdf", figDir, tag, figTag.Data()));
   };
   drawVs(Ept,  ptEdges,  "probe muon p_{T} [GeV]", "vsPt",  "|#eta| < 2.0", 1.2);

@@ -37,7 +37,7 @@
 const double cNominal = 1.0;
 const int NC = 5;
 const double cMultVals[NC] = {0.8, 0.9, 1.0, 1.1, 1.2};
-const double gsShiftNominal = 0.175;
+double gsShiftNominal = 0.175;   // set from bGSShiftNominal() after setJetCollection
 
 // Systematics are evaluated in every window, underflow (50-80 GeV) included,
 // since the unfolding needs them there too; windows without enough data (see
@@ -47,8 +47,17 @@ const int NPtSys = NPt;
 const char *outRoot = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/systematics/bPuritySys_cMult_caloJets_pp.root";
 const char *outFig  = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/systematics/cMult_caloJets_pp.pdf";
 
-void systematics_cMult_caloJets_pp()
+// coll: jet collection (jetCollectionInputs.h; "" = BJET_JETCOLL env or caloJets);
+// outputs carry collTag() in place of caloJets
+void systematics_cMult_caloJets_pp(const char *coll = "")
 {
+  setJetCollection(coll);
+  gsShiftNominal = bGSShiftNominal();
+  static const TString outRoot0 = outRoot, outFig0 = outFig;
+  static TString outRootC, outFigC;
+  outRootC = outRoot0; outRootC.ReplaceAll("caloJets", collTag()); outRootC.ReplaceAll(".root", TString(purVar()) + ".root"); outRoot = outRootC.Data();
+  outFigC  = outFig0;  outFigC.ReplaceAll("caloJets", collTag()); outFigC.ReplaceAll(".pdf", TString(purVar()) + ".pdf");  outFig  = outFigC.Data();
+  if(!dataPath[0] || !mcPath[0]){ printf("ERROR: the %s collection has no pp data / template scan\n", collTag()); return; }
   initPlotStyle();
   RooMsgService::instance().setGlobalKillBelow(RooFit::WARNING);
   gSystem->mkdir(gSystem->DirName(outRoot), kTRUE);
@@ -78,11 +87,13 @@ void systematics_cMult_caloJets_pp()
     double lo = ptEdges[i], hi = ptEdges[i+1];
     TH1D *d05 = range05(projWin(fD, hName, lo, hi), Form("d05_%d", i));
     if(!fittable(d05)){ printf("%3.0f-%-5.0f  not fitted: %.0f data entries\n", lo, hi, d05->Integral()); continue; }
+    // upper fit edge from the NOMINAL templates, fixed across the c variations
+    const double hiN = lightTailEdge(buildTemplates(fM, lo, hi));
     for(int k = 0; k < NC; k++){
       Tpl t = buildTemplates(fM, lo, hi, cMultVals[k]);
       TH1D *b = bWithGS(t, TMath::Min(1., t.fGSnat + gsShiftNominal));
-      FitRes r = doFit(d05, {b, t.lc});
-      hP[k]->SetBinContent(i+1, r.fb); hP[k]->SetBinError(i+1, r.efb);
+      double e, p = purityNominal(d05, b, t, fitLo, hiN, &e);
+      hP[k]->SetBinContent(i+1, p); hP[k]->SetBinError(i+1, e);
     }
     double nom = hP[kNom]->GetBinContent(i+1), maxDev = 0.;
     for(int k = 0; k < NC; k++) maxDev = TMath::Max(maxDev, fabs(hP[k]->GetBinContent(i+1) - nom)/nom);
@@ -99,9 +110,9 @@ void systematics_cMult_caloJets_pp()
   hP[kNom]->Write("h_bPurity_nominal");
   for(int k = 0; k < NC; k++) hP[k]->Write();
   hRel->Write(); hAbs->Write(); hUp->Write(); hDown->Write();
-  TNamed info("info", Form("pp calo jets, 2-template ptRel fit %.0f-%.0f GeV. c weight in light+c = MC truth x c-multiplier; "
+  TNamed info("info", Form("pp calo jets, 2-template ptRel fit %.0f GeV to the light+c %.2f quantile (purity over 0-%.0f GeV). c weight in light+c = MC truth x c-multiplier; "
                             "nominal %.1f, scanned %.1f-%.1f; bGS share + %.3f throughout; systematic = max |relative deviation|. "
-                            "data: %s  MC: %s", fitLo, fitHi, cNominal, cMultVals[0], cMultVals[NC-1], gsShiftNominal,
+                            "data: %s  MC: %s", fitLo, lcTailQuantileNominal, fitHi, cNominal, cMultVals[0], cMultVals[NC-1], gsShiftNominal,
                             gSystem->BaseName(dataPath), gSystem->BaseName(mcPath)));
   info.Write();
   fo->Close();
@@ -130,7 +141,7 @@ void systematics_cMult_caloJets_pp()
   leg->AddEntry(hHi, "c-multiplier 1.2", "p");
   leg->Draw();
   TLatex la; la.SetNDC(); la.SetTextFont(42); la.SetTextSize(0.046);
-  la.DrawLatex(0.21, 0.84, "pp 5.02 TeV, calo jets");
+  la.DrawLatex(0.21, 0.84, Form("pp 5.02 TeV, %s", collLabel()));
   la.SetTextSize(0.038);
   la.DrawLatex(0.21, 0.78, "2-template #it{p}_{T}^{rel} fit");
 
