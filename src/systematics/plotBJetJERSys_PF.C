@@ -170,14 +170,17 @@ void plotBJetJERSys_PF(TString bTag = "_noFlatJEU_fakeGeoOnly_csvV2_2D7bins_nIte
       for(double x : {85., 105., 175., 250.}) printf("  %5.1f / %5.1f", H[r][s]->GetBinContent(H[r][s]->FindBin(x)), A[r][s]->GetBinContent(A[r][s]->FindBin(x)));
       printf("\n");
     }
-    yMax = 5.*ceil(1.35*yMax/5.);
+    yMax = std::max(45., 5.*ceil(1.35*yMax/5.));   // at least 0-45%, the scale of the JES figure (2026-12-08, user)
+    printf("common y range of the three rows: 0 - %g %%\n", yMax);
     const double k = cv->GetWw()/1800.; pxText = 34.*k; pxLeg = 30.*k;
     const int colBand = TColor::GetColor("#808080"); const double aBand = 0.35;
     for(int r = 0; r < 3; r++) for(int s = 0; s < 5; s++){
       g.at(s, r)->cd();
-      TH1F *fr = gPad->DrawFrame(xLo, 0., xHi, yMax); g.styleFrame(fr, s, r, 0.075);
+      // every row shares 0-yMax; styled as row 0 so that each row prints the SAME y labels (2026-12-08, user)
+      TH1F *fr = gPad->DrawFrame(xLo, 0., xHi, yMax); g.styleFrame(fr, s, 0, 0.075);
       fr->GetXaxis()->SetLabelSize(r == 2 ? 0.075*g.padW(0)/g.padW(s) : 0.);
-      if(r < 2 && s == 0) fr->GetYaxis()->ChangeLabel(1, -1, 0.);   // the "0" against the row below
+      if(r == 2 && s < 4) fr->GetXaxis()->ChangeLabel(-1, -1, 0.);   // "300" against the next pad's "100"
+      if(s == 0) fr->GetYaxis()->ChangeLabel(1, -1, 0.);   // no "0" in any row
       if(r > 0 && s == 0){ ptext(0.5*(g.frameLeft(0) + 1.), 0.5*(g.frameTop(r) + g.frameBottom(r)), "reference", pxText, 43, 22, kGray + 2); gPad->RedrawAxis(); continue; }
       for(int j = 1; j <= A[r][s]->GetNbinsX(); j++){ if(!inRep(A[r][s], j)) continue;
         TBox *bx = new TBox(A[r][s]->GetBinLowEdge(j), 0., A[r][s]->GetXaxis()->GetBinUpEdge(j), A[r][s]->GetBinContent(j)); bx->SetFillColorAlpha(colBand, aBand); bx->SetLineWidth(0); bx->Draw(); }

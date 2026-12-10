@@ -2,7 +2,7 @@
 // nominal): copy of plotStitchedComponents_PFJets.C (which draws the old spectrum-matched
 // stitch and is kept), with the components taken from inclusiveJetsPerZSys_PF.C itself:
 // MinBias x k_MB (effective MinBias prescale relative to the unprescaled Jet100 bit, from
-// event counts) minus the forest-CS fakes, Jet80 x its mean recorded HLT prescale, Jet100
+// event counts) x (1 - forest-CS fake fraction) (fake subtraction before 2026-12-10), Jet80 x its mean recorded HLT prescale, Jet100
 // unscaled, switch points cntJ80Lo / cntJ100Lo. Nothing is matched, so the ratio panels
 // (each from its switch point up) test the normalization. pp, then 50-80% ... 0-10%,
 // each panel scaled to the stitched spectrum over 50-300 GeV (AN fig:stitch, 2026-12-04).
@@ -36,7 +36,7 @@ void plotStitchedComponents_prescale_PF(){
 
   for(int ip = 0; ip < nP; ip++){
     const int i = sysIdx[ip]; bool pp = (i == 0); int ci = i-1;
-    // the chain's own legs: MinBias x k_MB minus the forest-CS fakes (stitch() with mbOnly),
+    // the chain's own legs: MinBias x k_MB x (1 - the forest-CS fake fraction) (stitch() with mbOnly),
     // Jet80 x <HLT Jet80 prescale>, Jet100 unscaled; switch points cntJ80Lo / cntJ100Lo
     mbOnly = true;  TH1D *mb = stitch(i, o, Form("mbLeg_%d", i)); mbOnly = false;
     TH1D *j80 = (TH1D*) raw[i].j80->Clone(Form("j80Leg_%d", i)); j80->SetDirectory(nullptr); j80->Scale(cntK80[i]);

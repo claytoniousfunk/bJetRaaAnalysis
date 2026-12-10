@@ -41,11 +41,11 @@ const int NE = NPt + 1; const double *E = ptEdges;   // the chain's axis (7 bins
 const int NSY = 5;   // pp, C1..C4 (0-10 ... 50-80%)
 const char *sysT[NSY] = {"pp", "C1", "C2", "C3", "C4"};
 const char *sysL[NSY] = {"pp", "0-10%", "10-30%", "30-50%", "50-80%"};
-const int nIterIncl[NSY] = {2, 11, 6, 4, 2};                   // inclusiveJetsPerZSys_PF.C, MSE minimum (2026-12-07)
+const int nIterIncl[NSY] = {2, 12 + nOptPbPbPlus(), 6 + nOptPbPbPlus(), 4 + nOptPbPbPlus(), 2 + nOptPbPbPlus()};   // inclusiveJetsPerZSys_PF.C: MSE minimum (2026-12-07), PbPb + 1 since 2026-12-10; 0-10% N_opt 12 with the fake fraction (2026-12-10)
 const double muEffSim[4] = {0.8627, 0.9069, 0.9856, 0.9778};   // bJetChain_caloJets_PbPb.C
 const double effMuPP = 0.9708;
 const double tsJ80Lo[NSY] = {115., 170., 145., 130., 120.};    // prescale-stitch MinBias -> Jet80 switch
-const double inclFloor = 60.;
+const double inclFloor = inclRecoFloor();   // BJET_INCL_FLOOR (purityVariant.h), default 60
 // DEFINITION-CONSISTENT b-unfolding closure (PbPb): the 2026-10-09 PYTHIA+HYDJET response halves, ANALYSIS muon tag
 // (useAnalysisMuonTag), plain PF, with the reverse-unfolding event weight on every histogram (a reweighted but
 // self-consistent MC). One half = response and f, the other = pseudo-data (matched tagged b, reco) and gen b truth.

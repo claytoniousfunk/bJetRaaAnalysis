@@ -126,6 +126,37 @@ syst. 14-29 -> 17-32% (smoothSys; inclusive JES / JER at 80-100 GeV). Rebuilt: i
 (+ drops, smoothSys), PbPb chain, 7-bin b systematics (+ drops, smoothSys); drivers and logs
 `rootFiles/systematics/log_nOptMin_2026-12-07/`, backups `backup_2026-12-07_preNOptMin/`. AN updated.
 
+## PbPb fakes as a fraction (inclusive jets)
+
+Since 2026-12-10 (user: "fake subtraction should be derived from fakeJet / allJet (no-calo-match-requirement), and applied to
+caloJetMatched minbias (for now)"; "at 60 GeV") the PbPb combinatorial jets are removed as a FRACTION: f(pT) = forest-CS fake estimate
+/ ALL plain-PF MinBias jets (2026-10-05 scan, no calo match), both per MinBias event of the class, and the calo-matched MinBias
+spectrum is scaled by 1 - f (the fakeJets source scales f by 1 +- fakeNC). Before, the absolute estimate was subtracted from the
+calo-matched spectrum. `fakeFracOn()` / `applyFakeFrac()` in `inclusiveJetsPerZSys_PF.C`; `BJET_INCL_FAKE=sub` = the subtraction
+(nominal classes only: slice modes and the leak-removed fit always subtract). Inclusive reco floor stays 60 GeV: switch
+`inclRecoFloor()` in `purityVariant.h`, `BJET_INCL_FLOOR=0` = no floor, which breaks central PbPb (the calo-matched MinBias keeps
+13-48% of the jets at 20-60 GeV in 0-10%, the calo-matched P+H response about 85%; 0-10% R_Z(incl) x0.1-1.5 at 80-180 GeV,
+`log_inclNoFloor_2026-12-10/41_RZincl_threeWays.txt`; with the subtraction the data even go negative below 25-45 GeV). b-jet floor
+60 unchanged. Effect: R_Z(incl) 0-10% x0.92 / 0.95 / 0.99 / 1.03 / 1.04 / 0.99 / 0.98 at 80 / 90 / 100 / 110 / 130 / 150 / 180 GeV,
+10-30% within 0.6%, 30-80% within 0.1%; double ratio 0-10% x1.09 / 1.06 at 80-100 GeV, x0.96-0.98 at 110-150 GeV; inclusive
+0-10% N_opt 11 -> 12 (N = 13). Rebuilt: inclusive deck, `_pt7bins`, `_fineAxis` (+ drops, smoothSys), PbPb chain, 7-bin b
+systematics (+ drops, smoothSys); drivers and logs `rootFiles/systematics/log_fakeFrac_2026-12-10/`, backups
+`backup_2026-12-10_preFakeFrac/`. Figures, overview PDF and the AN updated the same day (drivers `figs.sh`, `cpAN.sh`; new AN figure
+`fig:fakeJetSubtraction` = `src/plots/jetPt/plotFakeJetFraction_plainMB_PF.C`; AN figures before in `figures_updated/PF/archive_preFakeFrac_2026-12-10/`).
+
+## PbPb N = N_opt + 1
+
+Since 2026-12-10 (user: "make it nominal", 60 GeV floor) every PbPb class unfolds with ONE ITERATION MORE than the MSE minimum
+(`nOptPbPbPlus()` in `headers/functions/purityVariant.h`; `BJET_NOPT_PLUS1=0` = the MSE minimum, same output names). pp keeps
+N_opt. Inclusive PbPb 12 / 7 / 5 / 3 (0-10 ... 50-80%; was 11 / 6 / 4 / 2; 13 / 7 / 5 / 3 with the fake fraction, same day), b PbPb 3 / 3 / 3 / 2 (was 2 / 2 / 2 / 1); the unfolding
+non-closure (`unfoldingBias`) and the N +- 1 iterations source are taken at the new N. b non-closure on R_Z(b) 0-10% 1.0-5.8 -> 2.5%
+(flat), 10-30% 2.0-4.9 -> 1.8%; R_Z(b) and double ratio 0-10% x0.94-0.98 at 80-200 GeV, other classes within 3% (50-80% 200-300 GeV
+x1.10); R_Z(incl) within 1.3%. Rebuilt: inclusive deck, `_pt7bins`, `_fineAxis` (+ drops, smoothSys), PbPb chain, 7-bin b systematics
+(+ drops, smoothSys), b closure; drivers and logs `rootFiles/systematics/log_nOptPlus1_2026-12-10/`, backups
+`backup_2026-12-10_preNOptPlus1/`. Closure figures remade (`figures/unfolding/archive_preNOptPlus1_2026-12-10/` = before). Results,
+systematics, b JES shift and MC-closure figures, overview PDF and the AN updated the same day (drivers `figs.sh`, `cpAN.sh`;
+AN figures before in `figures_updated/PF/archive_preNOptPlus1_2026-12-10/`).
+
 ## b-purity buffer bins (60-80 GeV)
 
 Since 2026-12-07 (user: "make them nominal") the unfolding buffer bins 60-70 and 70-80 GeV take the purity of the SAME

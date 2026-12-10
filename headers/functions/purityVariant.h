@@ -76,6 +76,26 @@ inline bool mu5On(){
   return v == 1;
 }
 inline const char* mu5Var(){ return mu5On() ? "_mu5" : ""; }
+// PbPb N = N_opt + 1 (2026-12-10, user: "make it nominal", after the closures at N_opt + 1): every PbPb class unfolds with one
+// iteration more than the MSE minimum of the tilted-truth closure, inclusive (dataLikeNopt in inclusiveJetsPerZSys_PF.C) and
+// muon-tagged b (bNIterPbPb with BJET_NITER=opt, bJetUnfoldExt.h; optimalIterations_bJets_PF_MCprior.C), so the unfolding
+// non-closure (unfoldingBias) and the N +- 1 iterations source are taken at N_opt + 1. pp keeps N_opt. BJET_NOPT_PLUS1=0 = the MSE
+// minimum (2026-12-07 to 12-10), SAME output names. BJET_NITER_PBPB overrides the b-jet N as before.
+inline int nOptPbPbPlus(){ static int v = -1;
+  if(v < 0){ const char *e = std::getenv("BJET_NOPT_PLUS1"); v = (e && *e && atoi(e) == 0) ? 0 : 1;
+             printf("PbPb Bayes N: %s\n", v ? "N_opt + 1 (nominal since 2026-12-10)" : "N_opt, the MSE minimum (BJET_NOPT_PLUS1=0)"); }
+  return v; }
+// INCLUSIVE RECO FLOOR (2026-12-10, user: "for the inclusive jets, use no reco floor. For muon-tagged b jets, use the floor"):
+// BJET_INCL_FLOOR=<GeV> sets the reco floor of the inclusive unfolding (data, tilted-truth closure, every variation);
+// 0 = the full reconstructed spectrum and matrix (user, 2026-12-10). Default still 60 GeV: with no floor the fake-SUBTRACTED
+// PbPb data are negative below 25 / 30 / 35 / 45 GeV (50-80 ... 0-10%); with the fake FRACTION (BJET_INCL_FAKE) they are positive,
+// but the central R_Z(incl) moves x0.1-1.5 at 80-150 GeV (0-10%), set by the calo-matched MinBias below 60 GeV
+// (log_inclNoFloor_2026-12-10/41_RZincl_threeWays.txt). The muon-tagged b-jet
+// unfolding keeps its 60 GeV floor (bRecoFloorPF()).
+inline double inclRecoFloor(){ static double v = -1.;
+  if(v < 0.){ const char *e = std::getenv("BJET_INCL_FLOOR"); v = (e && *e) ? atof(e) : 60.;   // 60 until the no-floor central-PbPb problem is settled (2026-12-10, log_inclNoFloor_2026-12-10)
+              printf("inclusive reco floor: %s\n", v > 0. ? Form("%.0f GeV (BJET_INCL_FLOOR)", v) : "none"); }
+  return v; }
 // b-jet BAYES-ITERATION VARIANT (2026-11-11, user: "still use the 0.3 tilt, use these new N_opt values"):
 // BJET_NITER=bias sets the b-jet N (bNIterPP / bNIterPbPb, bJetUnfoldExt.h) to the 5% plateau on the
 // BIAS^2 of the +0.3 tilted-truth closure instead of the MSE: pp 6, PbPb 10 / 8 / 6 / 6 (0-10 ... 50-80%);
@@ -85,7 +105,7 @@ inline const char* mu5Var(){ return mu5On() ? "_mu5" : ""; }
 inline int bNIterVariant(){
   static int v = -1;
   if(v < 0){ const char *e = std::getenv("BJET_NITER"); v = !e ? 0 : TString(e) == "bias" ? 1 : TString(e) == "ref" ? 2 : TString(e) == "opt" ? 3 : TString(e) == "bias5" ? 4 : 0;
-             if(v) printf("b-jet N VARIANT %s: outputs suffixed %s\n", e, v == 1 ? "_nIterBias (pp 6, PbPb 10/8/6/6)" : v == 3 ? "_nIterOpt (pp 2, PbPb 2/2/2/1 at 80-300 GeV, 3/3/2/1 at 80-200)" : v == 4 ? "_nIterBias5 (pp 2, PbPb 6/3/2/1)" : "_nIterRef (nominal N)"); }
+             if(v) printf("b-jet N VARIANT %s: outputs suffixed %s\n", e, v == 1 ? "_nIterBias (pp 6, PbPb 10/8/6/6)" : v == 3 ? (nOptPbPbPlus() ? "_nIterOpt (pp 2, PbPb N_opt + 1: 3/3/3/2 at 80-300 GeV)" : "_nIterOpt (pp 2, PbPb 2/2/2/1 at 80-300 GeV, 3/3/2/1 at 80-200)") : v == 4 ? "_nIterBias5 (pp 2, PbPb 6/3/2/1)" : "_nIterRef (nominal N)"); }
   return v;
 }
 // BJET_NITER=opt (2026-11-16): the MSE 5%-plateau N re-derived with the CURRENT inputs (2D-fit purity errors),

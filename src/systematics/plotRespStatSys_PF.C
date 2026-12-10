@@ -114,7 +114,7 @@ void plotRespStatSys_PF(){
       gs->SetParameters(pr[k]->GetEntries()*pr[k]->GetBinWidth(1)/(sqrt(2.*TMath::Pi())*pr[k]->GetRMS()), pr[k]->GetMean(), pr[k]->GetRMS());
       gs->SetLineColor(cG); gs->SetLineWidth(3); gs->SetLineStyle(7); gs->Draw("same");
       g.text(k, 0, 0.09, Form("PbPb 0-10%%, %.0f-%.0f GeV", t->GetXaxis()->GetBinLowEdge(b), t->GetXaxis()->GetBinUpEdge(b)), 0.058);
-      g.text(k, 0, 0.18, Form("RMS %.2f%%, assigned %.2f%%", 100.*pr[k]->GetRMS(), 100.*aV), 0.050);
+      g.text(k, 0, 0.18, Form("assigned %.2f%%", 100.*aV), 0.050);   // the RMS is not printed (2026-12-08, user)
       if(k == 2){
         TLegend *lg = makeLegend(0.05, 0.28, 0.40, 0.52, 0.050);
         TF1 *lgs = (TF1*) gs->Clone("lgGaus"); lg->AddEntry(pr[k], "toys", "l"); lg->AddEntry(lgs, "Gaussian", "l"); lg->AddEntry(legBand, "assigned", "f"); lg->Draw();

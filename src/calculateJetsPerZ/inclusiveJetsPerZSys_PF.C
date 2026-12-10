@@ -127,6 +127,15 @@ const TString fRespAA  = scanDir + "PYTHIAHYDJET/PYTHIAHYDJET_response_DiJet_man
 // class (plotFakeJetFraction_forestCS_PF.C). It has no alternative estimate (useFakeAlt false); the
 // random-cone files (fakeJets.root nominal, fakeJets_RCgeoCorr.root variation) were used until then.
 const TString fFakeNom = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/fakeJets/fakeJets_forestCS.root";
+// FAKE FRACTION (2026-12-10, user: "fake subtraction should be derived from fakeJet / allJet (no calo-match requirement),
+// and applied to caloJetMatched minbias (for now)"): f(pT) = forest-CS fake estimate / ALL plain-PF MinBias jets, both per
+// MinBias event of the class, and the calo-matched MinBias spectrum is scaled by 1 - f (x (1 +- fakeNC) for the source).
+// The subtraction of the absolute estimate from the calo-matched spectrum went negative below 25-45 GeV (the calo match
+// removes most low-pT jets, fakes included). BJET_INCL_FAKE=sub = the subtraction (until 2026-12-10). Nominal classes only;
+// the slice modes and the leak-removed fit keep the subtraction.
+const TString fAAMBplain = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/scanningOuput/PbPb/PbPb_MinBias_Part1_manualJEC_mu12_pTmu-15to999_tight_mu12TriggerEfficiencyCorrection_jetTrkMaxFilter_WDecayFilter_2026-10-5_ultraFineCentBins.root";
+bool fakeFracOn(){ static int v = -1; if(v < 0){ const char *e = gSystem->Getenv("BJET_INCL_FAKE"); v = (e && TString(e) == "sub") ? 0 : 1;
+  printf("PbPb fakes: %s\n", v ? "fraction fake / all plain-PF MinBias jets applied to the calo-matched MinBias (nominal since 2026-12-10)" : "estimate subtracted from the calo-matched MinBias (BJET_INCL_FAKE=sub)"); } return v; }
 const TString fFakeAlt = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/fakeJets/fakeJets_RCgeoCorr.root";
 bool useFakeAlt = false;
 const TString fJEUPP   = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/JEU/unfold_PYTHIA_PFJets_JEUShift.root";
@@ -313,6 +322,9 @@ double nomFloor = 60.;   // set to 70 in MBcaloMatched mode, as calculateJetsPer
 // with no alternative estimate, no fakeJets systematic in the fakeGeoOnly runs. 0.026 = the
 // leak-removed, fitted subtraction of 2026-11-05 (measureFakeLeakage_forestCS_PF.C).
 double fakeLeakNom = 0.;
+// 2026-12-09 (user, VARIANT): BJET_FAKE_LEAK=<f> (e.g. 0.026) = the leak-removed, FITTED subtraction (fakeLeakFit) with
+// leakage f, i.e. the ~3% x MinBias high-pT plateau is not subtracted; outputs get "_leakSub". Unset = nominal.
+double fakeLeakEnv(){ const char *e = gSystem->Getenv("BJET_FAKE_LEAK"); return e ? atof(e) : 0.; }
 // 2026-12-06 (user): the combinatorial-jet systematic is the NON-CLOSURE of the mixed-event emulation
 // against the forest's own akCs4PF jets (AN fig:csJetVsForest, plotCSJetSpectra_vsForest_grid.C): the fake
 // estimate is scaled by 1 +- fakeNC[system]. fakeNC = the largest |emulated / forest - 1| per class over
@@ -331,7 +343,12 @@ struct Opts {
 };
 
 // ---------------------------------------------------------------- inputs ------
-struct Raw { TH1D *mb = nullptr, *j60 = nullptr, *j80 = nullptr, *j100 = nullptr, *fake[2] = {nullptr, nullptr}; };
+struct Raw { TH1D *mb = nullptr, *j60 = nullptr, *j80 = nullptr, *j100 = nullptr, *fake[2] = {nullptr, nullptr}, *plain = nullptr; };
+// calo-matched MinBias h (already scaled) x (1 - sc x fake / plain), bin by bin; plain and fake per MinBias event
+void applyFakeFrac(TH1D *h, const TH1D *fk, const TH1D *plain, double sc){
+  for(int i = 0; i <= h->GetNbinsX() + 1; i++){
+    const double p = plain->GetBinContent(i), f = p > 0. ? TMath::Min(1., sc * fk->GetBinContent(i) / p) : 0.;
+    h->SetBinContent(i, h->GetBinContent(i) * (1. - f)); h->SetBinError(i, h->GetBinError(i) * (1. - f)); } }
 Raw raw[NS];
 // MinBias scale factor of the LAST stitch() call per system (read-only diagnostic, 2026-11-09:
 // for PbPb = the MinBias-equivalent event count of the Jet100 sample; inclusiveJetRAA_PF.C)
@@ -469,6 +486,13 @@ bool loadInputs(){
     TH1D *vz = centHist(aMB, "h_vz", c, "aaVz");
     if(!R.mb || !vz) return false;
     R.mb->Scale(1./vz->Integral());                   // per MinBias event, like the fakes
+    if(fakeFracOn()){   // all plain-PF MinBias jets per event of the class, the denominator of the fake fraction
+      static TFile *aPl = TFile::Open(fAAMBplain);
+      if(!aPl || aPl->IsZombie()){ printf("ERROR: cannot open the plain-PF MinBias scan %s\n", fAAMBplain.Data()); return false; }
+      R.plain = centHist(aPl, "h_inclRecoJetPt", c, "aaMBplain"); TH1D *vzp = centHist(aPl, "h_vz", c, "aaVzPl");
+      if(!R.plain || !vzp) return false;
+      R.plain->Scale(1./vzp->Integral());
+    }
     R.j60  = nullptr;   // no calo-matched Jet60; PbPb is stitched MinBias -> Jet80 -> Jet100
     R.j80  = centHist(a80,  "h_inclRecoJetPt", c, "aa80");
     R.j100 = centHist(a100, "h_inclRecoJetPt", c, "aa100");
@@ -571,7 +595,9 @@ TH1D* stitch(int s, const Opts &oIn, const char *name, TH1D *relStat = nullptr){
       TH1D *fk = o.leak > 0. ? fakeLeakFit(R.fake[o.fakeAlt == 1 ? 1 : 0], R.mb, o.leak, o.fakeFitVar, "fktmp")
                              : (TH1D*) R.fake[o.fakeAlt == 1 ? 1 : 0]->Clone("fktmp");
       fk->SetDirectory(nullptr);
-      fk->Scale(cntKMB[s] * (1. + o.fakeNCvar * fakeNC[s])); cMB->Add(fk, -1.); delete fk;
+      if(R.plain && o.leak <= 0.) applyFakeFrac(cMB, fk, R.plain, 1. + o.fakeNCvar * fakeNC[s]);
+      else { fk->Scale(cntKMB[s] * (1. + o.fakeNCvar * fakeNC[s])); cMB->Add(fk, -1.); }
+      delete fk;
     }
     for(int i = 0; i < out->GetSize(); i++){
       double pT = out->GetBinCenter(i);
@@ -617,7 +643,9 @@ TH1D* stitch(int s, const Opts &oIn, const char *name, TH1D *relStat = nullptr){
     TH1D *fk = o.leak > 0. ? fakeLeakFit(R.fake[o.fakeAlt == 1 ? 1 : 0], R.mb, o.leak, o.fakeFitVar, "fktmp")   // leak removed, fitted
                            : (TH1D*) R.fake[o.fakeAlt == 1 ? 1 : 0]->Clone("fktmp");
     fk->SetDirectory(nullptr);
-    fk->Scale(kMB * (1. + o.fakeNCvar * fakeNC[s])); sMB->Add(fk, -1.); delete fk;
+    if(R.plain && o.leak <= 0.) applyFakeFrac(sMB, fk, R.plain, 1. + o.fakeNCvar * fakeNC[s]);
+    else { fk->Scale(kMB * (1. + o.fakeNCvar * fakeNC[s])); sMB->Add(fk, -1.); }
+    delete fk;
   }
 
   for(int i = 0; i < out->GetSize(); i++){
@@ -776,11 +804,30 @@ int dataLikeNopt(int s, const Opts &o, int nStart, int nMax = 50){   // 50 since
     }
     best = optimalN(mseV);   // MSE minimum since 2026-12-07 (user); BJET_NOPT_RULE=plateau = the 5% plateau rule (2026-11-05 to 12-07)
     printf("  -> N_opt %d (%s; absolute minimum at N = %d, 5%% plateau at N = %d)\n", best, nOptRuleName(), minimumN(mseV), plateauN(mseV));
+    if(s > 0 && nOptPbPbPlus()){ best += 1; printf("     PbPb: N = N_opt + 1 = %d (nominal since 2026-12-10; BJET_NOPT_PLUS1=0 = N_opt)\n", best); }
     const bool stable = best == n || closureTilt > -90. || closureAlphaFromData(); n = best;   // fixed tilt: k does not depend on N, one pass
     if(stable || pass == 2){   // keep the final pass
       gB->SetName(Form("g_dlClosure_bias2_%s", sysTag[s])); gV->SetName(Form("g_dlClosure_var_%s", sysTag[s])); gM->SetName(Form("g_dlClosure_mse_%s", sysTag[s]));
       dlSave.push_back(gB); dlSave.push_back(gV); dlSave.push_back(gM);
       TH1D *U = unfold(resp[s], pd, best, closureFloor(o.floor), "dlUb"), *Ua = rebinAx(U, axes[0], Form("h_dlClosure_uOverT_%s", sysTag[s]));
+      // 2026-12-08: the per-bin stat. error of the unfolded pseudo-data (data-sized, relative to truth; the V of the MSE),
+      // saved for the closure figure; the ratio itself keeps zero errors
+      TH1D *Ue = (TH1D*) Ua->Clone(Form("h_dlClosure_stat_%s", sysTag[s])); Ue->SetDirectory(nullptr);
+      for(int i = 1; i <= Ue->GetNbinsX(); i++){ const double t = Ta->GetBinContent(i); Ue->SetBinContent(i, t > 0. ? Ua->GetBinError(i)/t : 0.); Ue->SetBinError(i, 0.); }
+      dlSave.push_back(Ue);
+      // 2026-12-08: the same with the SIMULATION's statistical errors on the pseudo-data (the folded sample's own, no data errors)
+      { TH1D *pm = P->ProjectionX(Form("dlPm_%s", sysTag[s]), 1, P->GetNbinsY()); pm->SetDirectory(nullptr);
+        TH1D *Um = unfold(resp[s], pm, best, closureFloor(o.floor), "dlUm"), *Uma = rebinAx(Um, axes[0], Form("h_dlClosure_statMC_%s", sysTag[s]));
+        Uma->SetDirectory(nullptr);
+        for(int i = 1; i <= Uma->GetNbinsX(); i++){ const double t = Ta->GetBinContent(i); Uma->SetBinContent(i, t > 0. ? Uma->GetBinError(i)/t : 0.); Uma->SetBinError(i, 0.); }
+        dlSave.push_back(Uma);
+        // 2026-12-10 (user): the closure at N_opt + 1 with the same simulation errors, content = unfolded / truth
+        TH1D *Up = unfold(resp[s], pm, best + 1, closureFloor(o.floor), "dlUp"), *Upa = rebinAx(Up, axes[0], Form("h_dlClosure_uOverT_Np1_%s", sysTag[s]));
+        Upa->SetDirectory(nullptr);
+        for(int i = 1; i <= Upa->GetNbinsX(); i++){ const double t = Ta->GetBinContent(i);
+          Upa->SetBinError(i, t > 0. ? Upa->GetBinError(i)/t : 0.); Upa->SetBinContent(i, t > 0. ? Upa->GetBinContent(i)/t : 0.); }
+        Upa->SetTitle(Form("closure at N_opt + 1 = %d, simulation errors", best + 1)); dlSave.push_back(Upa);
+        delete pm; delete Um; delete Up; }
       Ua->Divide(Ta); for(int i = 1; i <= Ua->GetNbinsX(); i++) Ua->SetBinError(i, 0.);
       Ua->SetTitle(Form("data-like closure at N_opt = %d, k = %.3f", best, k)); dlSave.push_back(Ua); delete U;
     } else { delete gB; delete gV; delete gM; }
@@ -893,6 +940,7 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
   printf("TRIGGER STITCH: %s%s\n", stMode == "prescale" ? "prescales (Jet80 by its HLT prescale, MinBias by the Jet100-bit event count)"
                                    : stMode == "evtCount" ? "event counts" : "spectrum matching",
          stMode == stDef ? "  [default for this mode]" : Form("  [%s]", (const char*) ("_" + stMode + "Stitch")));
+  if(fakeLeakEnv() > 0.){ fakeLeakNom = fakeLeakEnv(); tag = "_leakSub" + tag; printf("FAKE SUBTRACTION: leak-removed fit, leakage %.3f  [_leakSub]\n", fakeLeakNom); }
   fakeGeoOnlyMode = fakeGeoOnly;
   if(fakeGeoOnly) tag = "_fakeGeoOnly" + tag;
   noFlattenJEU = noFlatJEU;
@@ -905,7 +953,7 @@ void inclusiveJetsPerZSys_PF(bool jeuPPCorr = true,
   if(trig != "plain" && trig != "caloMatched" && trig != "plainUF"){ printf("ERROR: trig is plain, caloMatched or plainUF\n"); return; }
   if(trig == "plainUF" && (fAA80PlainUF == "" || fAA100PlainUF == "")){ printf("ERROR: plain-PF ultraFine Jet80/Jet100 paths not set (rescan pending)\n"); return; }
   modeMB = mode == "MBcaloMatched";
-  nomFloor = 60.;   // 2026-11-05 (user): 60 in MBcaloMatched mode too (70 from 2026-10-08)
+  nomFloor = inclRecoFloor();   // BJET_INCL_FLOOR (purityVariant.h), default 60 GeV; 0 = no floor
   if(modeMB){
     // 2026-11-05, floor 60: min MSE of unfoldClosureTest.C(<C>,15,"weighted","tilt:0.3",80,500,...,calo-matched
     // response as train = test, recoFloor 60): 7 / 6 / 5 / 5; pp 3 from the even / odd halves (4 train = test).

@@ -60,7 +60,7 @@ void plotBRespStatSys_PF(TString tag = "_noFlatJEU_fakeGeoOnly_csvV2_2D7bins_nIt
       gs->SetParameters(pr[k]->GetEntries()*pr[k]->GetBinWidth(1)/(sqrt(2.*TMath::Pi())*rms[k]), pr[k]->GetMean(), rms[k]);
       gs->SetNpx(500); gs->SetLineColor(cG); gs->SetLineWidth(3); gs->SetLineStyle(7); gs->Draw("same");
       g.text(k, 0, 0.09, Form("PbPb 0-10%%, %.0f-%.0f GeV", t->GetXaxis()->GetBinLowEdge(b), t->GetXaxis()->GetBinUpEdge(b)), 0.058);
-      g.text(k, 0, 0.18, Form("RMS %.1f%%, assigned %.1f%%", 100.*rms[k], 100.*aV), 0.050);
+      g.text(k, 0, 0.18, Form("assigned %.1f%%", 100.*aV), 0.050);   // the RMS is not printed (2026-12-08, user)
       printf("  toys C1 %.0f GeV: %.0f entries, RMS %.2f%%, assigned %.2f%%\n", pts[k], pr[k]->GetEntries(), 100.*rms[k], 100.*aV);
       if(k == 2){
         TLegend *lg = makeLegend(0.04, 0.46, 0.34, 0.68, 0.050);

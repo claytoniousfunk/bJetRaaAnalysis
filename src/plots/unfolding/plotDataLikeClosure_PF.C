@@ -26,6 +26,9 @@
 #include "TVectorD.h"
 #include "../../../headers/plotting/plotStyle.h"
 #include "../../../headers/plotting/gridPads.h"
+#include "../../../headers/functions/purityVariant.h"   // nOptPbPbPlus(): PbPb N = N_opt + 1 since 2026-12-10
+// label of the N in panel ix (0 = pp): the PbPb panels say N_opt + 1 when that is the nominal rule
+inline TString nLab(int ix, int n){ return (ix > 0 && nOptPbPbPlus()) ? Form("#it{N}_{opt} + 1 = %d", n) : Form("#it{N}_{opt} = %d", n); }
 
 // one shared-border row of B^2, V and MSE vs N (log y), pp then peripheral to central;
 // gB/gV/gM(sys) fetch the graphs, nOpt(sys) the chosen N
@@ -67,7 +70,7 @@ void drawMSERow(const char *cname, F graphs, G nOptOf, double xMax, const char *
     }
     TLine *lo = new TLine(nOpt, yLo, nOpt, yHi/300.); lo->SetLineStyle(7); lo->SetLineWidth(3); lo->SetLineColor(kGray + 2); lo->Draw();
     g2.text(ix, 0, 0.10, lab[ix], 0.075);
-    g2.text(ix, 0, 0.21, Form("#it{N}_{opt} = %d", nOpt), 0.062);   // under the class label, clear of the curves
+    g2.text(ix, 0, 0.21, nLab(ix, nOpt), 0.062);   // under the class label, clear of the curves
     gPad->RedrawAxis();
   }
   g2.at(0, 0)->cd();   // pp's upper right is empty in both rows
@@ -81,21 +84,32 @@ void drawMSERow(const char *cname, F graphs, G nOptOf, double xMax, const char *
 
 void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inclJetsPerZSys_PF_MBcaloMatched_JEUppCorr_noFlatJEU_fakeGeoOnly.root",
                             const char *bIn = "../../../rootFiles/unfoldTest/optimalIterations_bJets_PF_MCprior.root",
-                            TString bTag = "", double bXMax = 10.)   // bXMax: iterations shown in the b-jet MSE row (a longer scan: optimalIterations_bJets_PF_MCprior.C nMax)
+                            TString bTag = "", double bXMax = 10.,
+                            const char *bandFile = "",
+                            const char *bBandFile = "", bool mcStat = false,
+                            bool withNp1 = false)   // 2026-12-10 (user): banded mcStat rows also show N_opt + 1 in the PbPb panels, outputs _Np1   // bBandFile: _smoothSys b results file, banded b ratio row only; mcStat: banded inclusive row with simulation stat. errors
    // 2026-11-16: non-empty = only the two b-jet figures, named ..._bJets_PF<bTag>.pdf (the inclusive
                                                  // and the untagged AN figures are left alone), e.g. bIn ..._MCprior_csvV2_2D7bins.root, "_csvV2_2D7bins"
 {
   initPlotStyle();
   const bool bOnly = bTag != "";
+  // 2026-12-08: bandFile = a _smoothSys inclusive file -> only the ratio row, with the ASSIGNED non-closure
+  // (h_sysRel_unfoldingBias_<sys>_incl, smoothed over pT) as a band, written as ..._withBand.pdf
+  const bool band = strlen(bandFile) > 0;
+  TFile *fs = band ? TFile::Open(bandFile) : nullptr;
+  if(band && (!fs || fs->IsZombie())){ printf("ERROR: %s did not open\n", bandFile); return; }
   TFile *f = TFile::Open(in);
   if(!f || f->IsZombie()){ printf("ERROR: %s did not open\n", in); return; }
   const char *sys[5] = {"pp", "C4", "C3", "C2", "C1"};
   const char *lab[5] = {"pp", "PbPb 50-80%", "PbPb 30-50%", "PbPb 10-30%", "PbPb 0-10%"};
 
   // unfolded / truth at N_opt
-  TCanvas *c1 = new TCanvas("cDL1", "", 2000, 650);
+  TCanvas *c1 = new TCanvas("cDL1", "", 2000, strlen(bandFile) > 0 ? 1000 : 650);
   GridPads g1 = makeGridPads(c1, 5, 1, 0.065, 0.012, 0.17, 0.10);
   const double rLo = 0.79, rHi = 1.21;
+  const double iLo = band ? 0.82 : rLo, iHi = band ? 1.20 : rHi;   // banded: the same y range as the b-jet row (slides 6 and 8)
+  const double tz = band ? 0.68 : 1.;   // the taller canvas scales the text up
+  TH1D *legBand = nullptr, *legPts = nullptr, *legNp1 = nullptr;
   for(int ix = 0; ix < 5; ix++){
     TH1D *r = nullptr; f->GetObject(Form("h_dlClosure_uOverT_%s", sys[ix]), r);
     if(!r){ printf("ERROR: scan missing for %s (rerun inclusiveJetsPerZSys_PF.C)\n", sys[ix]); return; }
@@ -105,19 +119,49 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
     for(int b = 1; b <= r->GetNbinsX(); b++) if(r->GetBinLowEdge(b) >= 80. - 1e-6) printf(" %.0f-%.0f:%+.1f", r->GetBinLowEdge(b), r->GetXaxis()->GetBinUpEdge(b), 100.*(r->GetBinContent(b) - 1.));
     printf("\n");
     g1.at(ix, 0)->cd();
-    TH1F *fr = gPad->DrawFrame(80., rLo, 500., rHi); g1.styleFrame(fr, ix, 0, 0.075);
+    TH1F *fr = gPad->DrawFrame(80., iLo, 500., iHi); g1.styleFrame(fr, ix, 0, 0.075);
+    if(band){
+      TH1D *u = nullptr; fs->GetObject(Form("h_sysRel_unfoldingBias_%s_incl", sys[ix]), u);
+      if(!u){ printf("ERROR: h_sysRel_unfoldingBias_%s_incl missing\n", sys[ix]); return; }
+      TH1D *hb = (TH1D*) u->Clone(Form("hb_%d", ix));
+      for(int b = 1; b <= hb->GetNbinsX(); b++){ hb->SetBinError(b, u->GetBinContent(b)); hb->SetBinContent(b, hb->GetBinLowEdge(b) < 80. - 1e-6 ? -1. : 1.); }
+      hb->SetFillColor(kGray); hb->SetLineColor(kGray); hb->SetMarkerSize(0.); hb->Draw("E2 same"); if(ix == 0) legBand = hb;
+    }
     fr->GetXaxis()->SetLabelSize(0.075*g1.padW(0)/g1.padW(ix)); fr->GetXaxis()->SetNdivisions(505);
     TLine *one = new TLine(80., 1., 500., 1.); one->SetLineStyle(2); one->SetLineWidth(2); one->SetLineColor(kGray + 2); one->Draw();
     TH1D *h = (TH1D*) r->Clone(Form("rr_%d", ix));
     for(int b = 1; b <= h->GetNbinsX(); b++) if(h->GetBinLowEdge(b) < 80. - 1e-6) h->SetBinContent(b, -1.);
-    styleH(h, hexData, markFilledCircle, 2.0); h->SetLineWidth(3); h->Draw("P same");
-    g1.text(ix, 0, 0.10, lab[ix], 0.075);
-    g1.text(ix, 0, 0.21, Form("#it{N}_{opt} = %d", nOpt), 0.062);
+    styleH(h, hexData, markFilledCircle, 2.0); h->SetLineWidth(3);
+    if(band){   // 2026-12-08: stat. error bars of the unfolded pseudo-data
+      TH1D *e = nullptr; f->GetObject(Form(mcStat ? "h_dlClosure_statMC_%s" : "h_dlClosure_stat_%s", sys[ix]), e);
+      if(!e){ printf("ERROR: h_dlClosure_stat_%s missing (rerun inclusiveJetsPerZSys_PF.C)\n", sys[ix]); return; }
+      for(int b = 1; b <= h->GetNbinsX(); b++) h->SetBinError(b, e->GetBinContent(b));
+    }
+    if(band){ h->SetMarkerSize(1.7); h->SetLineWidth(2); }
+    h->Draw(band ? "E1 X0 P same" : "P same");
+    if(ix == 0) legPts = h;
+    if(band && withNp1 && ix > 0){
+      TH1D *p1 = nullptr; f->GetObject(Form("h_dlClosure_uOverT_Np1_%s", sys[ix]), p1);
+      if(!p1){ printf("ERROR: h_dlClosure_uOverT_Np1_%s missing (rerun inclusiveJetsPerZSys_PF.C)\n", sys[ix]); return; }
+      TH1D *hp = (TH1D*) p1->Clone(Form("rp_%d", ix));
+      for(int b = 1; b <= hp->GetNbinsX(); b++) if(hp->GetBinLowEdge(b) < 80. - 1e-6) hp->SetBinContent(b, -1.);
+      styleH(hp, okabeHex[5], markOpenSquare, 1.7); hp->SetLineWidth(2); hp->Draw("E1 X0 P same"); legNp1 = hp;
+    }
+    g1.text(ix, 0, 0.10, lab[ix], 0.075*tz);
+    g1.text(ix, 0, 0.19, nLab(ix, nOpt), 0.062*tz);
     gPad->RedrawAxis();
   }
+  if(band){
+    g1.at(0, 0)->cd();   // pp's lower part is empty
+    TLegend *lb = makeLegend(0.22, 0.22, 0.97, 0.40, 0.060*tz*g1.sizeScale());
+    if(legNp1){ lb->AddEntry(legPts, "closure, #it{N}_{opt}", "pe"); lb->AddEntry(legNp1, "closure, #it{N}_{opt} + 1", "pe"); }
+    else lb->AddEntry(legPts, "closure", "pe");
+    lb->AddEntry(legBand, "assigned syst.", "f"); lb->Draw();
+  }
   g1.titles(c1, "Generator-level jet #it{p}_{T} (GeV)", "Unfolded / truth", 0.060, 0.020, 0.030);
-  g1.cmsLabel(c1, "Simulation Internal", "Inclusive jets, truth #times #it{p}_{T}^{+0.3}, at #it{N}_{opt},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
+  g1.cmsLabel(c1, "Simulation Internal", "Inclusive jets, truth #times #it{p}_{T}^{+0.3}, nominal #it{N},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
   gSystem->mkdir("../../../figures/unfolding", kTRUE);
+  if(band){ savePdfTight(c1, TString("../../../figures/unfolding/dataLikeClosure_ratio_PF_withBand") + (mcStat ? "_mcStat" : "") + (legNp1 ? "_Np1" : "") + ".pdf"); return; }
   if(!bOnly) savePdfTight(c1, "../../../figures/unfolding/dataLikeClosure_ratio_PF.pdf");
 
   // B^2, V, MSE vs N up to 15 iterations (user, 2026-11-06): inclusive (sums, from this file) and
@@ -133,7 +177,12 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
   auto bN = [&](const char *s){ const char *t[5] = {"pp", "C1", "C2", "C3", "C4"}; for(int i = 0; i < 5; i++) if(!strcmp(s, t[i])) return (int) (*nb)[i]; return 0; };
   // b-jet unfolded / truth at N_opt on the reported bins (h_uOverT_<sys>, written since 2026-11-06)
   {
-    TCanvas *cb = new TCanvas("cDLbR", "", 2000, 650);
+    const bool bb = strlen(bBandFile) > 0;
+    TFile *fbs = bb ? TFile::Open(bBandFile) : nullptr;
+    if(bb && (!fbs || fbs->IsZombie())){ printf("ERROR: %s did not open\n", bBandFile); return; }
+    const double bLo = bb ? 0.82 : rLo, bHi = bb ? 1.20 : rHi, bz = bb ? 0.68 : 1.;
+    TH1D *lgB = nullptr, *lgP = nullptr, *lgNp1 = nullptr;
+    TCanvas *cb = new TCanvas("cDLbR", "", 2000, bb ? 1000 : 650);
     GridPads gb = makeGridPads(cb, 5, 1, 0.065, 0.012, 0.17, 0.10);
     for(int ix = 0; ix < 5; ix++){
       TH1D *r = nullptr; fb->GetObject(Form("h_uOverT_%s", sys[ix]), r);
@@ -142,19 +191,46 @@ void plotDataLikeClosure_PF(const char *in = "../../../rootFiles/systematics/inc
       for(int b = 1; b <= r->GetNbinsX(); b++) printf(" %.0f-%.0f:%+.1f", r->GetBinLowEdge(b), r->GetXaxis()->GetBinUpEdge(b), 100.*(r->GetBinContent(b) - 1.));
       printf("\n");
       gb.at(ix, 0)->cd();
-      TH1F *fr = gPad->DrawFrame(80., rLo, 300., rHi); gb.styleFrame(fr, ix, 0, 0.075);
+      TH1F *fr = gPad->DrawFrame(80., bLo, 300., bHi); gb.styleFrame(fr, ix, 0, 0.075);
+      if(bb){
+        TH1D *u = nullptr; fbs->GetObject(Form("h_sysRel_unfoldingBias_b_%s", sys[ix]), u);
+        if(!u){ printf("ERROR: h_sysRel_unfoldingBias_b_%s missing\n", sys[ix]); return; }
+        TH1D *hb = new TH1D(Form("hbb_%d", ix), "", r->GetNbinsX(), r->GetXaxis()->GetXbins()->GetArray());
+        for(int b = 1; b <= hb->GetNbinsX(); b++){ hb->SetBinContent(b, 1.); hb->SetBinError(b, u->GetBinContent(u->FindBin(hb->GetBinCenter(b)))); }
+        hb->SetFillColor(kGray); hb->SetLineColor(kGray); hb->SetMarkerSize(0.); hb->Draw("E2 same"); if(ix == 0) lgB = hb;
+      }
       fr->GetXaxis()->SetLabelSize(0.075*gb.padW(0)/gb.padW(ix)); fr->GetXaxis()->SetNdivisions(505);
       TLine *one = new TLine(80., 1., 300., 1.); one->SetLineStyle(2); one->SetLineWidth(2); one->SetLineColor(kGray + 2); one->Draw();
       TH1D *h = (TH1D*) r->Clone(Form("rb_%d", ix));
-      for(int b = 1; b <= h->GetNbinsX(); b++) h->SetBinError(b, 0.);   // the residual only, as the inclusive row
-      styleH(h, hexData, markFilledCircle, 2.0); h->SetLineWidth(3); h->Draw("P same");
-      gb.text(ix, 0, 0.10, lab[ix], 0.075);
-      gb.text(ix, 0, 0.21, Form("#it{N}_{opt} = %d", bN(sys[ix])), 0.062);
+      if(bb && mcStat){
+        TH1D *e = nullptr; fb->GetObject(Form("h_uOverT_mcStat_%s", sys[ix]), e);
+        if(!e){ printf("ERROR: h_uOverT_mcStat_%s missing (rerun optimalIterations_bJets_PF_MCprior.C)\n", sys[ix]); return; }
+        for(int b = 1; b <= h->GetNbinsX(); b++) h->SetBinError(b, e->GetBinError(b));
+      }
+      if(!bb) for(int b = 1; b <= h->GetNbinsX(); b++) h->SetBinError(b, 0.);   // the residual only, as the inclusive row
+      styleH(h, hexData, markFilledCircle, bb ? 1.7 : 2.0); h->SetLineWidth(bb ? 2 : 3); h->Draw(bb ? "E1 X0 P same" : "P same");
+      if(ix == 0) lgP = h;
+      if(bb && mcStat && withNp1 && ix > 0){
+        TH1D *p1 = nullptr; fb->GetObject(Form("h_uOverT_mcStat_Np1_%s", sys[ix]), p1);
+        if(!p1){ printf("ERROR: h_uOverT_mcStat_Np1_%s missing (rerun optimalIterations_bJets_PF_MCprior.C)\n", sys[ix]); return; }
+        TH1D *hp = (TH1D*) p1->Clone(Form("rbp_%d", ix));
+        styleH(hp, okabeHex[5], markOpenSquare, 1.7); hp->SetLineWidth(2); hp->Draw("E1 X0 P same"); lgNp1 = hp;
+      }
+      gb.text(ix, 0, 0.10, lab[ix], 0.075*bz);
+      gb.text(ix, 0, bb ? 0.19 : 0.21, nLab(ix, bN(sys[ix])), 0.062*bz);
       gPad->RedrawAxis();
     }
+    if(bb){
+      gb.at(0, 0)->cd();
+      TLegend *lb = makeLegend(0.22, 0.22, 0.97, 0.40, 0.060*bz*gb.sizeScale());
+      if(lgNp1){ lb->AddEntry(lgP, "closure, #it{N}_{opt}", "pe"); lb->AddEntry(lgNp1, "closure, #it{N}_{opt} + 1", "pe"); }
+      else lb->AddEntry(lgP, "closure", "pe");
+      lb->AddEntry(lgB, "assigned syst.", "f"); lb->Draw();
+    }
     gb.titles(cb, "Generator-level jet #it{p}_{T} (GeV)", "Unfolded / truth", 0.060, 0.020, 0.030);
-    gb.cmsLabel(cb, "Simulation Internal", "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3}, at #it{N}_{opt},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
-    savePdfTight(cb, "../../../figures/unfolding/closureRatio_bJets_PF" + bTag + ".pdf");
+    gb.cmsLabel(cb, "Simulation Internal", "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3}, nominal #it{N},  #sqrt{#it{s}_{NN}} = 5.02 TeV", 1.4);
+    savePdfTight(cb, "../../../figures/unfolding/closureRatio_bJets_PF" + bTag + (bb ? (mcStat ? (lgNp1 ? "_withBand_mcStat_Np1.pdf" : "_withBand_mcStat.pdf") : "_withBand.pdf") : ".pdf"));
+    if(bb) return;
   }
   drawMSERow("cDLb", bG, bN, bXMax, "Mean over 80-300 GeV",
              "Muon-tagged #it{b} jets, truth #times #it{p}_{T}^{+0.3},  #sqrt{#it{s}_{NN}} = 5.02 TeV", "../../../figures/unfolding/closureMSE_bJets_PF" + bTag + ".pdf");

@@ -49,7 +49,22 @@ const char *ppSpecPath= "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/M
 const char *outPath   = "/home/clayton/Analysis/code/bJetRaaAnalysis/rootFiles/unfoldTest/optimalIterations_bJets_PF_MCprior.root";
 const char *figPath   = "/home/clayton/Analysis/code/bJetRaaAnalysis/figures/unfoldTest/optimalIterations_bJets_PF_MCprior.pdf";
 int NMax = 10;   // scan range; 3rd argument of the macro (2026-11-16)
-const double floorB = bRecoFloorPF(), kClosure = 0.3;   // 60 since 2026-11-05 (was 70)
+double floorB = bRecoFloorPF(); const double kClosure = 0.3;   // 60 since 2026-11-05 (was 70)
+// STUDY (2026-12-10, user: the no-reco-floor closure, as the inclusive INCL_CLOSURE_FLOOR): BJET_BCLOSURE_FLOOR=<GeV>
+// sets the reco floor of this closure; below 50 GeV the pseudo-data also get the reco jets from 20 GeV up (the bottom
+// of the unfolding axis), relative error that of the 50-60 GeV bin. Outputs _closureFloor<v>. Unset = the nominal floor.
+double bClosureFloorEnv(){ const char *e = std::getenv("BJET_BCLOSURE_FLOOR"); return e ? atof(e) : -1.; }
+// pseudo-data on {20, rvu::edges...}: the reco content of P at 20-50 GeV prepended (only used when floorB < 50)
+TH1D* extendLow(const TH2D *P, TH1D *pd, const char *name){
+  std::vector<double> e = {bExtLow[0]}; for(int i = 0; i < rvu::NEdge; i++) e.push_back(rvu::edges[i]);
+  TH1D *o = new TH1D(name, "", (int) e.size() - 1, e.data()); o->SetDirectory(nullptr); o->Sumw2();
+  double sLow = 0.;
+  for(int ix = 1; ix <= P->GetNbinsX(); ix++){ const double c = P->GetXaxis()->GetBinCenter(ix); if(c > e[0] && c < e[1]) for(int iy = 1; iy <= P->GetNbinsY(); iy++) sLow += P->GetBinContent(ix, iy); }
+  const double rel0 = pd->GetBinContent(1) > 0. ? pd->GetBinError(1)/pd->GetBinContent(1) : 0.;
+  o->SetBinContent(1, sLow); o->SetBinError(1, sLow*rel0);
+  for(int b = 1; b <= pd->GetNbinsX(); b++){ o->SetBinContent(b+1, pd->GetBinContent(b)); o->SetBinError(b+1, pd->GetBinError(b)); }
+  delete pd; return o;
+}
 // STUDY (2026-12-07, user: the b closure may be "underdistorted" against the inclusive one): BJET_BCLOSURE_ALPHA =
 // "pp,C1,C2,C3,C4" sets the tilt per system (e.g. the alpha' that gives the b-jet reco spectrum the inclusive
 // closure's reco-level distortion); outputs get _alphaB. Unset = 0.3 everywhere.
@@ -108,6 +123,8 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
   }
   if(closureAlphaFromData()){ TString o = outPath, f = figPath; o.ReplaceAll(".root", "_alphaData.root"); f.ReplaceAll(".pdf", "_alphaData.pdf"); outPath = strdup(o.Data()); figPath = strdup(f.Data()); }
   else if(readAlphaB()){ TString o = outPath, f = figPath; o.ReplaceAll(".root", "_alphaB.root"); f.ReplaceAll(".pdf", "_alphaB.pdf"); outPath = strdup(o.Data()); figPath = strdup(f.Data()); }
+  if(bClosureFloorEnv() >= 0.){ floorB = bClosureFloorEnv(); TString o = outPath, f = figPath; o.ReplaceAll(".root", Form("_closureFloor%.0f.root", floorB)); f.ReplaceAll(".pdf", Form("_closureFloor%.0f.pdf", floorB)); outPath = strdup(o.Data()); figPath = strdup(f.Data());
+    printf("STUDY: b closure reco floor %.0f GeV%s\n", floorB, floorB < rvu::edges[0] ? Form(", pseudo-data from %.0f GeV", bExtLow[0]) : ""); }
   if(nMax != 10){ TString o = outPath, f = figPath; o.ReplaceAll(".root", Form("_N%d.root", nMax)); f.ReplaceAll(".pdf", Form("_N%d.pdf", nMax)); outPath = strdup(o.Data()); figPath = strdup(f.Data()); }
   setJetCollection("PFJets");
   initPlotStyle();
@@ -145,6 +162,7 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
       kClosureSys[s] = fitRecoTilt(R, dc, 80., bReportHi(), nullptr, nullptr, true, sysTag[s]); delete dc; }
     TH2D *P = closureTiltRows(R, kClosureSys[s], Form("P_%s", sysTag[s]));   // clamped, harder (2026-11-05, user)
     TH1D *pd = pseudoMeas(P, rel, Form("pd_%s", sysTag[s])), *tt = rvu::genOnEdges(P, Form("tt_%s", sysTag[s]));
+    if(floorB < rvu::edges[0]) pd = extendLow(P, pd, Form("pdx_%s", sysTag[s]));
     gM[s] = new TGraph(); gB[s] = new TGraph(); gV[s] = new TGraph();
     printf("\n===== %s =====  tilt %.3f closure, unfolded / true in the reported bins 80-%.0f GeV\n", sysName[s], kClosureSys[s], bReportHi());
     double mMin = 1e9; best[s] = 1; std::vector<double> mseV; int nMin = 1;
@@ -160,6 +178,8 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
     }
     best[s] = optimalN(mseV);   // MSE minimum since 2026-12-07 (user); BJET_NOPT_RULE=plateau = the 5% plateau (2026-11-05)
     printf("  -> optimal N = %d (%s; absolute minimum at N = %d, 5%% plateau at N = %d)\n", best[s], nOptRuleName(), nMin, plateauN(mseV));
+    // 2026-12-10 (user): PbPb uses N_opt + 1 (nOptPbPbPlus(), purityVariant.h); everything stored below (h_uOverT*, optimalN) is at that N
+    if(s > 0 && nOptPbPbPlus()){ best[s] += 1; printf("     PbPb: N = N_opt + 1 = %d (BJET_NOPT_PLUS1=0 = N_opt)\n", best[s]); }
     // BIAS CRITERION (2026-11-16, user: "what if we add a criteria that the unfolding has to get to within 2% of truth"):
     // the smallest N at which EVERY reported bin has |unfolded / true - 1| <= x, for x = 1, 2, 3, 5%, with what it costs:
     // the largest per-bin relative stat. error there against the one at the MSE optimum. Also the smallest largest
@@ -178,12 +198,26 @@ void optimalIterations_bJets_PF_MCprior(double kPP = 0., TString inTag = "", int
       std::vector<double> e(r.lo); if(!r.hi.empty()) e.push_back(r.hi.back());
       TH1D *h = new TH1D(Form("h_uOverT_%s", sysTag[s]), Form("%s;p_{T};unfolded / truth, N_opt = %d", sysName[s], best[s]), (int) r.r.size(), e.data());
       for(size_t i = 0; i < r.r.size(); i++){ h->SetBinContent(i+1, r.r[i]); h->SetBinError(i+1, r.er[i]); }
-      out->cd(); h->Write(); delete h;
+      out->cd(); h->Write();
+      // 2026-12-08: the same with the SIMULATION's statistical errors on the pseudo-data, not the data's (closure figure)
+      { TH1D *pm = rvu::recoOnEdges(P, Form("pm_%s", sysTag[s]));
+        if(floorB < rvu::edges[0]) pm = extendLow(P, pm, Form("pmx_%s", sysTag[s]));
+        Row rm = closeAt(R, pm, tt, best[s], Form("mc%s", sysTag[s]));
+        TH1D *hm = (TH1D*) h->Clone(Form("h_uOverT_mcStat_%s", sysTag[s]));
+        for(size_t i = 0; i < rm.r.size(); i++){ hm->SetBinContent(i+1, rm.r[i]); hm->SetBinError(i+1, rm.er[i]); }
+        out->cd(); hm->Write(); delete hm;
+        // 2026-12-10 (user): the closure at N_opt + 1 with the same simulation errors
+        Row rp = closeAt(R, pm, tt, best[s] + 1, Form("mcp%s", sysTag[s]));
+        TH1D *hp = (TH1D*) h->Clone(Form("h_uOverT_mcStat_Np1_%s", sysTag[s])); hp->SetTitle(Form("%s;p_{T};unfolded / truth, N = %d", sysName[s], best[s] + 1));
+        for(size_t i = 0; i < rp.r.size(); i++){ hp->SetBinContent(i+1, rp.r[i]); hp->SetBinError(i+1, rp.er[i]); }
+        out->cd(); hp->Write(); delete hp; delete pm; }
+      delete h;
     }
     // data-like tilt at the optimum and its neighbours
     if(kData != 0.){
       TH2D *Pd = tiltGenRows(R, kData, Form("Pd_%s", sysTag[s]));
       TH1D *pdd = pseudoMeas(Pd, rel, Form("pdd_%s", sysTag[s])), *ttd = rvu::genOnEdges(Pd, Form("ttd_%s", sysTag[s]));
+      if(floorB < rvu::edges[0]) pdd = extendLow(Pd, pdd, Form("pddx_%s", sysTag[s]));
       for(int N : {TMath::Max(1, best[s] - 1), best[s], best[s] + 1, best[s] + 3}){
         Row r = closeAt(R, pdd, ttd, N, Form("d%s", sysTag[s]));
         printf("  data-like tilt k = %.2f, N = %2d: unfolded / true", kData, N);
