@@ -9,8 +9,13 @@ exe = 'PYTHIAHYDJET_scan.C'
 jobname = None   # default: <macro>_<list name>; set a string to override
 # pThat cut passed to each job (PYTHIAHYDJET_scan argument 3); None = pthatcut from
 # common.h (15). 30 matches the template scans (2026-10-24, CSVv2 DiJet scan). The
-# output name carries _pThat-30, so it does not overwrite the pThat-15 scans.
-pThatMin = 30.
+# output name carries _pThat-<cut>, so it does not overwrite the other scans.
+# 2026-12-11: 15 = the sample's own generation threshold, for a pThat > 15 PbPb pseudo-data
+# set of the b-jet chain MC closure (the pThat > 30 pseudo-data have a harder pThat
+# threshold than the pThat > 15 responses). Plain PF DiJet (config_PYTHIAHYDJET.h:
+# doDiJetSample, requireCaloJetMatch false) with the CSVv2 maps. Set back to 30 for the
+# nominal template scan.
+pThatMin = 15.
 
 submitScan(exe, jobname,
 	time_flavour = 'workday',  # 8h

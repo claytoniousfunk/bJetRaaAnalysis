@@ -479,7 +479,7 @@ void mcClosureBJetFraction_surface_PF(){
     for(int b = 1; b < NE; b++) if(gen->GetBinContent(b) > 0.){ TLine *l = new TLine(E[b-1], gen->GetBinContent(b), E[b], gen->GetBinContent(b));
       l->SetLineColor(gen->GetLineColor()); l->SetLineStyle(7); l->SetLineWidth(4); l->Draw(); }
     styleH(chn, hexData, markOpenCircle, 2.2); chn->SetLineWidth(3); 
-    styleH(cns, hexData, markFilledCircle, 2.4); cns->SetLineWidth(3); cns->Draw("E1 X0 SAME");
+    styleH(cns, hexData, markOpenCircle, 2.4); cns->SetLineWidth(3); cns->Draw("E1 X0 SAME");
     gPad->RedrawAxis();
     g.text(p, 0, 0.09, colName[p], 0.075, 62);
     if(p == 0){   // legends inside the left-most panels, below the points
@@ -498,7 +498,7 @@ void mcClosureBJetFraction_surface_PF(){
     styleH(rB, okabeHex[5], markFilledDiamond, 2.6); rB->SetLineWidth(3); rB->Draw("P X0 SAME");
     styleH(rIinv, okabeHex[3], markCross, 2.3); rIinv->SetLineWidth(3); rIinv->Draw("P X0 SAME");
     styleH(rT, hexData, markOpenCircle, 2.2); rT->SetLineWidth(3); 
-    styleH(rC, hexData, markFilledCircle, 2.4); rC->SetLineWidth(3); rC->Draw("E1 X0 SAME");
+    styleH(rC, hexData, markOpenCircle, 2.4); rC->SetLineWidth(3); rC->Draw("E1 X0 SAME");
     gPad->RedrawAxis();
     if(p == 0){   // y 0.4-0.9 is empty in pp (its points sit at 0.95-1.01)
       lgB = makeLegend(g.frameLeft(0) + 0.05, g.frameBottom(1) + 0.02, 0.97, g.frameBottom(1) + 0.02 + 0.31, 0.046);
