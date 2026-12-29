@@ -215,6 +215,15 @@ TH1D *h_inclRecoJetPt;
 // match PbPb_scan.C's h_inclRawJetPt, for a raw-pT-consistent PbPb/pp
 // comparison against a raw-axis fake-jet estimate.
 TH1D *h_inclRawJetPt;
+// Calo-match diagnostics (scan_calo_jet_match.h), as in PbPb_scan.C. With
+// requireCaloJetMatch off they show the full dR distribution, for choosing
+// caloMatchDr; with it on, the cut has already been applied and they stop at
+// caloMatchDr. A PF jet with no calo jet in the event is filled at dR = 9.9
+// (overflow).
+TH2D *h_caloJetDr_inclRecoJetPt;
+TH2D *h_caloJetDr_inclRecoJetPt_inclRecoMuonTag_triggerOn;
+// raw pT of the closest calo jet vs PF jet pT, for jets with one inside caloMatchDr
+TH2D *h_caloJetRawPt_inclRecoJetPt;
 
 // jetTrkMax filter diagnostics, mirroring PbPb_scan.C. Filled immediately
 // BEFORE and immediately AFTER the passesJetTrkMaxFilter block with nothing
@@ -556,6 +565,9 @@ void pp_scan(TString inputFile, TString outputFile){
     // ----------------------------------------- incl. reco jets --------------
     h_inclRecoJetPt = new TH1D("h_inclRecoJetPt","incl. reco p_{T}^{jet}",NPtBins,ptMin,ptMax);
     h_inclRawJetPt = new TH1D("h_inclRawJetPt","incl. raw p_{T}^{jet}",NPtBins,ptMin,ptMax);
+    h_caloJetDr_inclRecoJetPt = new TH2D("h_caloJetDr_inclRecoJetPt","#DeltaR(PF jet, closest calo jet) vs p_{T}^{jet}; p_{T}^{jet} [GeV]; #DeltaR",NPtBins,ptMin,ptMax,100,0.0,1.0);
+    h_caloJetDr_inclRecoJetPt_inclRecoMuonTag_triggerOn = new TH2D("h_caloJetDr_inclRecoJetPt_inclRecoMuonTag_triggerOn","#DeltaR(PF jet, closest calo jet) vs p_{T}^{jet}, #mu-tagged, trigger ON; p_{T}^{jet} [GeV]; #DeltaR",NPtBins,ptMin,ptMax,100,0.0,1.0);
+    h_caloJetRawPt_inclRecoJetPt = new TH2D("h_caloJetRawPt_inclRecoJetPt",Form("closest calo raw p_{T} vs PF p_{T}^{jet}, #DeltaR < %.2f; p_{T}^{jet} [GeV]; calo raw p_{T} [GeV]",caloMatchDr),NPtBins,ptMin,ptMax,NPtBins,ptMin,ptMax);
     h_inclRecoJetPt_preTrkMaxFilter = new TH1D("h_inclRecoJetPt_preTrkMaxFilter","incl. reco p_{T}^{jet}, before trkMax filter",NPtBins,ptMin,ptMax);
     h_inclRecoJetPt_postTrkMaxFilter = new TH1D("h_inclRecoJetPt_postTrkMaxFilter","incl. reco p_{T}^{jet}, after trkMax filter",NPtBins,ptMin,ptMax);
     h_jetTrkMaxFraction_jetPt = new TH2D("h_jetTrkMaxFraction_jetPt","jetTrkMax/p_{T}^{jet} vs p_{T}^{jet}, before trkMax filter",NPtBins,ptMin,ptMax,110,0.0,1.1);
@@ -628,6 +640,9 @@ void pp_scan(TString inputFile, TString outputFile){
 
     h_inclRecoJetPt->Sumw2();
     h_inclRawJetPt->Sumw2();
+    h_caloJetDr_inclRecoJetPt->Sumw2();
+    h_caloJetDr_inclRecoJetPt_inclRecoMuonTag_triggerOn->Sumw2();
+    h_caloJetRawPt_inclRecoJetPt->Sumw2();
     h_inclRecoJetPt_preTrkMaxFilter->Sumw2();
     h_inclRecoJetPt_postTrkMaxFilter->Sumw2();
     h_jetTrkMaxFraction_jetPt->Sumw2();
@@ -1002,10 +1017,10 @@ void pp_scan(TString inputFile, TString outputFile){
 	double z = em->jetphi[i]; // recoJetPhi
 
 	// calo-match jet ID, ahead of every reco-jet histogram and the muon tag
-	if(requireCaloJetMatch){
-	  double caloRawPt_i;
-	  if(closestCaloJetDr(y, z, caloRawPt_i) >= caloMatchDr) continue;
-	}
+	double caloRawPtMatched = -1.0;
+	double caloDrMin = closestCaloJetDr(y, z, caloRawPtMatched);
+	bool caloMatched = (caloDrMin < caloMatchDr);
+	if(requireCaloJetMatch && !caloMatched) continue;
 
 	double jetTrkMax_i = em->jetTrkMax[i];
 	double inJetMuPt_i = em->mupt[i];
@@ -1071,6 +1086,13 @@ void pp_scan(TString inputFile, TString outputFile){
 	// Fill the jet/event histograms
 	h_inclRecoJetPt->Fill(x,w);
 	h_inclRawJetPt->Fill(rawJetPt_i,w);
+
+	// calo-match diagnostics
+	if(g_caloTree){
+	  h_caloJetDr_inclRecoJetPt->Fill(x,caloDrMin,w);
+	  if(caloMatched) h_caloJetRawPt_inclRecoJetPt->Fill(x,caloRawPtMatched,w);
+	}
+
 	if(inJetMuPt_i > 14. && fabs(inJetMuEta_i) < 2.){
 	  h_muTaggedRecoJetPt->Fill(x,w);
 	  if(evtTriggerDecision) h_muTaggedRecoJetPt_triggerOn->Fill(x,w);	  
@@ -1098,6 +1120,7 @@ void pp_scan(TString inputFile, TString outputFile){
 	    eventHasInclRecoMuonTagPlusTrigger = true;
 
 	    h_inclRecoJetPt_inclRecoMuonTag_triggerOn->Fill(x,w_trig);
+	    if(g_caloTree) h_caloJetDr_inclRecoJetPt_inclRecoMuonTag_triggerOn->Fill(x,caloDrMin,w_trig);
 	    h_inclRecoJetEta_inclRecoMuonTag_triggerOn->Fill(y,w_trig);
 	    h_inclRecoJetPhi_inclRecoMuonTag_triggerOn->Fill(z,w_trig);
 	    h_inclRecoJetPt_inclRecoJetEta_inclRecoMuonTag_triggerOn->Fill(x,y,w_trig);
@@ -1331,7 +1354,8 @@ void pp_scan(TString inputFile, TString outputFile){
 	    JEC.SetJetPhi(em->jetphi[i]);
 	    double xz = useManualJEC ? JEC.GetCorrectedPT() : em->jetpt[i];
 	    double yz = em->jeteta[i], phz = em->jetphi[i];
-	    if(requireCaloJetMatch){ double cRaw; if(closestCaloJetDr(yz, phz, cRaw) >= caloMatchDr) continue; }
+	    double cRaw = -1.0;
+	    if(requireCaloJetMatch && !(closestCaloJetDr(yz, phz, cRaw) < caloMatchDr)) continue;
 	    if(doJetTrkMaxFilter && !passesJetTrkMaxFilter(em->jetTrkMax[i], xz)) continue;
 	    if(doEtaPhiMask && etaPhiMask(yz, phz)) continue;
 	    if(doJESCorrection) xz = xz * fxn_JES_Corr->Eval(xz);
@@ -1388,6 +1412,9 @@ void pp_scan(TString inputFile, TString outputFile){
    
     h_inclRecoJetPt->Write();
     h_inclRawJetPt->Write();
+    h_caloJetDr_inclRecoJetPt->Write();
+    h_caloJetRawPt_inclRecoJetPt->Write();
+    h_caloJetDr_inclRecoJetPt_inclRecoMuonTag_triggerOn->Write();
     h_inclRecoJetPt_preTrkMaxFilter->Write();
     h_inclRecoJetPt_postTrkMaxFilter->Write();
     h_jetTrkMaxFraction_jetPt->Write();
