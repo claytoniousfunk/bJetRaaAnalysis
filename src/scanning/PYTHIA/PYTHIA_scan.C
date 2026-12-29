@@ -86,6 +86,8 @@
 #include "../../../headers/fitParameters/dRFitParams/dRFitParams.h"
 // hadronPtRel parameters
 #include "../../../headers/fitParameters/hadronPtRelFitParams.h"
+// muon pTrel weight to the pp data (doPtRelReweightToData)
+#include "../../../headers/fitParameters/muPtRelReweight_PYTHIA_PF.h"
 
 TF1 *fitFxn_hiBin, *fitFxn_vz, *fitFxn_jetPt, *fitFxn_PYTHIA_JESb, *fitFxn_PYTHIA_bJetNeutrinoEnergy, *fitFxn_dR, *fitFxn_hadronPtRel;
 TF1 *fitFxn_muptrel_C0J1, *fitFxn_muptrel_C0J2, *fitFxn_muptrel_C0J3, *fitFxn_muptrel_C0J4, *fitFxn_muptrel_C0J5, *fitFxn_muptrel_C0J6;
@@ -349,6 +351,11 @@ void PYTHIA_scan(int group = 1, int parity = -1){
     return;
   }
 
+  if(doPtRelReweightToData && (!fillMu12 || fillMu5 || fillMu7 || useCaloJetsOverride)){
+    std::cout << "\033[1;31m doPtRelReweightToData was derived for mu12 PF jets; it cannot be used with mu5 / mu7 or useCaloJetsOverride \033[0m" << std::endl;
+    return;
+  }
+
   TString outputBaseDir = "/eos/cms/store/group/phys_heavyions/cbennett/scanningOutput/";
 
   TString outputDatasetName = "";
@@ -413,7 +420,8 @@ void PYTHIA_scan(int group = 1, int parity = -1){
 						 caloFlavorFromPFMatch,
 						 caloBHadronNumberFromPFMatch,
 						 doAxisSmearScan,
-						 requireCaloJetMatch);
+						 requireCaloJetMatch,
+						 doPtRelReweightToData);
   TString outputDir = Form("%s%s",outputBaseDir.Data(),outputDatasetName.Data());
 
   if(group == 0){ // query mode for condor submit scripts
@@ -1588,6 +1596,11 @@ void PYTHIA_scan(TString inputFile, TString outputFile){
 	if(hasInclRecoMuonTag && evtTriggerDecision) w_jet = w_pthat * w_reweight_vz / fitFxn_PYTHIA_HLT->Eval(muPt_i);
       }
       
+      // muon pTrel spectrum of the muon-tagged jets reweighted to the pp data
+      if(doPtRelReweightToData){
+	if(hasInclRecoMuonTag && evtTriggerDecision) w_jet *= muPtRelReweightPP(muPtRel_i, recoJetPt_i);
+      }
+
       double w_muptrel = w_jet;
       if(doMuPtRelReweight){
 	if(hasInclRecoMuonTag && evtTriggerDecision && jetPtIndex > 0){

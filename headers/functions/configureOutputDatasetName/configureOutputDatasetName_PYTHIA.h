@@ -47,7 +47,8 @@ TString configureOutputDatasetName(TString generator,
 				   bool caloFlavorFromPFMatch,
 				   bool caloBHadronNumberFromPFMatch,
 				   bool doAxisSmearScan,
-				   bool requireCaloJetMatch = false)
+				   bool requireCaloJetMatch = false,
+				   bool doPtRelReweightToData = false)
 {
 
   TString result = "output";
@@ -102,6 +103,7 @@ TString configureOutputDatasetName(TString generator,
   if(doWeightCut) result.Append("_weightCut");
   if(doHadronPtRelReweight) result.Append("_hadronPtRelReweight");
   if(doHadronPtRelReweightToMuon) result.Append("_hadronPtRelReweightToMuon");
+  if(doPtRelReweightToData) result.Append("_ptRelReweightToData");
   if(doBJetEnergyShift) result.Append("_bJetEnergyShift");
   if(doJERCorrection) result.Append("_JERCorrection");
   if(doJESCorrection) result.Append("_JESCorrection");
